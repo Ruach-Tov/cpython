@@ -129,6 +129,12 @@ extern int _PyLong_FormatAdvancedWriter(
     Py_ssize_t start,
     Py_ssize_t end);
 
+/* RUACH-TOV stage-4c: parse-once seam (opaque; cf. pycore_floatobject.h). */
+PyAPI_FUNC(int) _PyLong_ParseFormatSpec(PyObject *obj,
+    PyObject *format_spec, void **parsed_out);
+PyAPI_FUNC(int) _PyLong_FormatWithParsedSpec(_PyUnicodeWriter *writer,
+    PyObject *obj, void *parsed);
+
 extern int _PyLong_FormatWriter(
     _PyUnicodeWriter *writer,
     PyObject *obj,

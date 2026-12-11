@@ -269,6 +269,12 @@ extern int _PyUnicode_FormatAdvancedWriter(
     Py_ssize_t start,
     Py_ssize_t end);
 
+/* RUACH-TOV stage-4c: parse-once seam (opaque). */
+PyAPI_FUNC(int) _PyUnicodeStr_ParseFormatSpec(PyObject *obj,
+    PyObject *format_spec, void **parsed_out);
+PyAPI_FUNC(int) _PyUnicodeStr_FormatWithParsedSpec(_PyUnicodeWriter *writer,
+    PyObject *obj, void *parsed);
+
 /* PyUnicodeWriter_Format, with va_list instead of `...` */
 extern int _PyUnicodeWriter_FormatV(
     PyUnicodeWriter *writer,

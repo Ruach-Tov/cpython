@@ -6,6 +6,7 @@
 #include "pycore_call.h"          // _Py_METH_CALL_FLAGS
 #include "pycore_code.h"
 #include "pycore_floatobject.h"   // _PyFloat_ParseFormatSpec (stage-4b)
+#include "pycore_unicodeobject.h" // _PyUnicodeStr_ParseFormatSpec (stage-4c)
 #include "pycore_critical_section.h"
 #include "pycore_descrobject.h"   // _PyMethodWrapper_Type
 #include "pycore_dict.h"          // DICT_KEYS_UNICODE
@@ -2476,21 +2477,32 @@ _Py_Specialize_FormatWithSpec(_PyStackRef value_st, _PyStackRef spec_st,
     PyObject *value = PyStackRef_AsPyObjectBorrow(value_st);
     PyObject *spec = PyStackRef_AsPyObjectBorrow(spec_st);
     assert(ENABLE_SPECIALIZATION_FT);
-    if (PyFloat_CheckExact(value) && PyUnicode_CheckExact(spec)
-        && PyUnicode_GET_LENGTH(spec) > 0) {
-        /* stage-4b: parse the spec ONCE here; cache the parsed struct
-           and the spec object identity in the inline cache. */
+    if (PyUnicode_CheckExact(spec) && PyUnicode_GET_LENGTH(spec) > 0) {
+        /* stage-4b/4c: parse the (constant) spec ONCE; cache the parsed
+           struct + the spec object identity in the inline cache.
+           NOTE (prototype): parsed is reclaimed only on
+           respecialization — code-object teardown hook needed before
+           upstream motion. */
         void *parsed = NULL;
-        int rc = _PyFloat_ParseFormatSpec(value, spec, &parsed);
+        int rc = 1;
+        uint8_t opcode = 0;
+        if (PyFloat_CheckExact(value)) {
+            rc = _PyFloat_ParseFormatSpec(value, spec, &parsed);
+            opcode = FORMAT_WITH_SPEC_FLOAT;
+        }
+        else if (PyLong_CheckExact(value)) {
+            rc = _PyLong_ParseFormatSpec(value, spec, &parsed);
+            opcode = FORMAT_WITH_SPEC_LONG;
+        }
+        else if (PyUnicode_CheckExact(value)) {
+            rc = _PyUnicodeStr_ParseFormatSpec(value, spec, &parsed);
+            opcode = FORMAT_WITH_SPEC_STR;
+        }
         if (rc == 0) {
             _PyFormatCache *cache = (_PyFormatCache *)(instr + 1);
-            write_ptr(cache->parsed_spec, parsed);
             write_ptr(cache->spec_str, spec);
-            /* NOTE (prototype): parsed is owned by the cache and
-               currently reclaimed only on respecialization, not on
-               code-object teardown — lifecycle hook needed before any
-               upstream motion. */
-            specialize(instr, FORMAT_WITH_SPEC_FLOAT);
+            write_ptr(cache->parsed_spec, parsed);
+            specialize(instr, opcode);
             return;
         }
         if (rc < 0) {

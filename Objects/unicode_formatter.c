@@ -1977,6 +1977,71 @@ _PyFloat_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
     return format_float_internal(obj, (InternalFormatSpec *)parsed, writer);
 }
 
+int
+_PyLong_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
+                        void **parsed_out)
+{
+    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
+    if (fmt == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (!parse_internal_render_format_spec(
+            obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
+            fmt, 'd', '>')) {
+        PyMem_Free(fmt);
+        return -1;
+    }
+    /* int-native presentation types only; float-converting types
+       (e/E/f/F/g/G/%) and unknown types fall back to the generic path. */
+    switch (fmt->type) {
+    case 'b': case 'c': case 'd': case 'o': case 'x': case 'X': case 'n':
+        break;
+    default:
+        PyMem_Free(fmt);
+        return 1;
+    }
+    *parsed_out = fmt;
+    return 0;
+}
+
+int
+_PyLong_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
+                             void *parsed)
+{
+    return format_long_internal(obj, (InternalFormatSpec *)parsed, writer);
+}
+
+int
+_PyUnicodeStr_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
+                              void **parsed_out)
+{
+    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
+    if (fmt == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (!parse_internal_render_format_spec(
+            obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
+            fmt, 's', '<')) {
+        PyMem_Free(fmt);
+        return -1;
+    }
+    if (fmt->type != 's') {
+        PyMem_Free(fmt);
+        return 1;
+    }
+    *parsed_out = fmt;
+    return 0;
+}
+
+int
+_PyUnicodeStr_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
+                                   void *parsed)
+{
+    return format_string_internal(obj, (InternalFormatSpec *)parsed, writer);
+}
+
 
 int
 _PyComplex_FormatAdvancedWriter(_PyUnicodeWriter *writer,

@@ -5877,6 +5877,8 @@ dummy_func(
 
         family(FORMAT_WITH_SPEC, INLINE_CACHE_ENTRIES_FORMAT_WITH_SPEC) = {
             FORMAT_WITH_SPEC_FLOAT,
+            FORMAT_WITH_SPEC_LONG,
+            FORMAT_WITH_SPEC_STR,
         };
 
         specializing op(_SPECIALIZE_FORMAT_WITH_SPEC, (counter/1, value, fmt_spec -- value, fmt_spec)) {
@@ -5932,6 +5934,62 @@ dummy_func(
 
         macro(FORMAT_WITH_SPEC_FLOAT) =
             unused/1 + _GUARD_FORMAT_FLOAT + _FORMAT_FLOAT_SPEC;
+
+        op(_GUARD_FORMAT_LONG, (spec_str/4, value, fmt_spec -- value, fmt_spec)) {
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+            EXIT_IF(!PyLong_CheckExact(value_o));
+            EXIT_IF((PyObject *)spec_str != spec_o);
+        }
+
+        op(_FORMAT_LONG_SPEC, (parsed_spec/4, value, fmt_spec -- res)) {
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *res_o;
+            _PyUnicodeWriter writer;
+            _PyUnicodeWriter_Init(&writer);
+            if (_PyLong_FormatWithParsedSpec(
+                    &writer, value_o, (void *)parsed_spec) == -1) {
+                _PyUnicodeWriter_Dealloc(&writer);
+                res_o = NULL;
+            }
+            else {
+                res_o = _PyUnicodeWriter_Finish(&writer);
+            }
+            DECREF_INPUTS();
+            ERROR_IF(res_o == NULL);
+            res = PyStackRef_FromPyObjectSteal(res_o);
+        }
+
+        macro(FORMAT_WITH_SPEC_LONG) =
+            unused/1 + _GUARD_FORMAT_LONG + _FORMAT_LONG_SPEC;
+
+        op(_GUARD_FORMAT_STR, (spec_str/4, value, fmt_spec -- value, fmt_spec)) {
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+            EXIT_IF(!PyUnicode_CheckExact(value_o));
+            EXIT_IF((PyObject *)spec_str != spec_o);
+        }
+
+        op(_FORMAT_STR_SPEC, (parsed_spec/4, value, fmt_spec -- res)) {
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *res_o;
+            _PyUnicodeWriter writer;
+            _PyUnicodeWriter_Init(&writer);
+            if (_PyUnicodeStr_FormatWithParsedSpec(
+                    &writer, value_o, (void *)parsed_spec) == -1) {
+                _PyUnicodeWriter_Dealloc(&writer);
+                res_o = NULL;
+            }
+            else {
+                res_o = _PyUnicodeWriter_Finish(&writer);
+            }
+            DECREF_INPUTS();
+            ERROR_IF(res_o == NULL);
+            res = PyStackRef_FromPyObjectSteal(res_o);
+        }
+
+        macro(FORMAT_WITH_SPEC_STR) =
+            unused/1 + _GUARD_FORMAT_STR + _FORMAT_STR_SPEC;
 
         pure replicate(1:4) inst(COPY, (bottom, unused[oparg-1] -- bottom, unused[oparg-1], top)) {
             top = PyStackRef_DUP(bottom);

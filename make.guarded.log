@@ -364,11 +364,11 @@ gcc -fno-strict-overflow  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  
 gcc -fno-strict-overflow  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_ctypes/cfield.c -o Modules/_ctypes/cfield.o
 gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_cursesmodule.c -o Modules/_cursesmodule.o
 gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_curses_panel.c -o Modules/_curses_panel.o
-gcc -I./Modules/_sqlite -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_sqlite/blob.c -o Modules/_sqlite/blob.o
 ./Modules/socketmodule.c: In function ‘getsockaddrarg’:
 ./Modules/socketmodule.c:2643:9: warning: ‘__builtin_strncpy’ specified bound 64 equals destination size [-Wstringop-truncation]
  2643 |         strncpy((char *)sa->salg_name, name, sizeof(sa->salg_name));
       |         ^
+gcc -I./Modules/_sqlite -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_sqlite/blob.c -o Modules/_sqlite/blob.o
 gcc -I./Modules/_sqlite -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_sqlite/connection.c -o Modules/_sqlite/connection.o
 gcc -I./Modules/_sqlite -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_sqlite/cursor.c -o Modules/_sqlite/cursor.o
 gcc -I./Modules/_sqlite -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_sqlite/microprotocols.c -o Modules/_sqlite/microprotocols.o
@@ -477,11 +477,11 @@ gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow 
 gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/xxlimited_3_13.c -o Modules/xxlimited_3_13.o
 /nix/store/rry6qingvsrqmc7ll7jgaqpybcbdgf5v-coreutils-9.7/bin/install -c -m 644 ./Tools/gdb/libpython.py python-gdb.py
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -o Programs/_testembed.o ./Programs/_testembed.c
-(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4b/bin/python3.16'; fi; sed 1d ./Tools/scripts/idle3) > build/scripts-3.16/idle3.16
-(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4b/bin/python3.16'; fi; sed 1d ./Tools/scripts/pydoc3) > build/scripts-3.16/pydoc3.16
+(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4c/bin/python3.16'; fi; sed 1d ./Tools/scripts/idle3) > build/scripts-3.16/idle3.16
+(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4c/bin/python3.16'; fi; sed 1d ./Tools/scripts/pydoc3) > build/scripts-3.16/pydoc3.16
+(if test "no" = yes && test '/mnt/data/shared/fstring-uop/py-stage4c/bin' = '/mnt/data/shared/fstring-uop/py-stage4c/bin'; then sed "s,@PYTHON@,../../../bin/python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4c/bin/python3.16'; fi; cat ./Misc/python-config.in) >python-config.py
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DGITVERSION="\"`LC_ALL=C git --git-dir ./.git --work-tree . rev-parse --short HEAD`\"" -DGITTAG="\"`LC_ALL=C git --git-dir ./.git --work-tree . describe --all --always --dirty`\"" -DGITBRANCH="\"`LC_ALL=C git --git-dir ./.git --work-tree . name-rev --name-only HEAD`\"" \
       -o Modules/getbuildinfo.o ./Modules/getbuildinfo.c
-(if test "no" = yes && test '/mnt/data/shared/fstring-uop/py-stage4b/bin' = '/mnt/data/shared/fstring-uop/py-stage4b/bin'; then sed "s,@PYTHON@,../../../bin/python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4b/bin/python3.16'; fi; cat ./Misc/python-config.in) >python-config.py
 LC_ALL=C sed -e 's,\$(\([A-Za-z0-9_]*\)),\$\{\1\},g' < Misc/python-config.sh >python-config
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DGITVERSION="\"`LC_ALL=C git --git-dir ./.git --work-tree . rev-parse --short HEAD`\"" -DGITTAG="\"`LC_ALL=C git --git-dir ./.git --work-tree . describe --all --always --dirty`\"" -DGITBRANCH="\"`LC_ALL=C git --git-dir ./.git --work-tree . name-rev --name-only HEAD`\"" \
       -o Modules/getbuildinfo_bootstrap.o ./Modules/getbuildinfo.c
@@ -567,8 +567,8 @@ gcc -shared   -fno-semantic-interposition -fprofile-generate -fprofile-update=at
 ./Programs/_freeze_module zipimport ./Lib/zipimport.py Python/frozen_modules/zipimport.h
 ./Programs/_freeze_module builtins ./Lib/_pybuiltins.py Python/frozen_modules/builtins.h
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-generate -fprofile-update=atomic -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DPYTHONPATH='""' \
-	-DPREFIX='"/mnt/data/shared/fstring-uop/py-stage4b"' \
-	-DEXEC_PREFIX='"/mnt/data/shared/fstring-uop/py-stage4b"' \
+	-DPREFIX='"/mnt/data/shared/fstring-uop/py-stage4c"' \
+	-DEXEC_PREFIX='"/mnt/data/shared/fstring-uop/py-stage4c"' \
 	-DVERSION='"3.16"' \
 	-DVPATH='""' \
 	-DPLATLIBDIR='"lib"' \
@@ -637,95 +637,95 @@ make[1]: Leaving directory '/mnt/data/shared/fstring-uop/cpython-main'
 # Next, run the profile task to generate the profile information.
 ./python -m test --pgo --timeout=
 Using random seed: 315532800
-0:00:00 load avg: 6.18 Run 43 tests sequentially in a single process
-0:00:00 load avg: 6.18 [ 1/43] test_array
-0:00:04 load avg: 5.85 [ 1/43] test_array passed
-0:00:04 load avg: 5.85 [ 2/43] test_base64
-0:00:05 load avg: 5.85 [ 2/43] test_base64 passed
-0:00:05 load avg: 5.85 [ 3/43] test_binascii
-0:00:05 load avg: 5.85 [ 3/43] test_binascii passed
-0:00:05 load avg: 5.85 [ 4/43] test_binop
-0:00:05 load avg: 5.85 [ 4/43] test_binop passed
-0:00:05 load avg: 5.85 [ 5/43] test_bisect
-0:00:05 load avg: 5.85 [ 5/43] test_bisect passed
-0:00:05 load avg: 5.85 [ 6/43] test_bytes
-0:00:32 load avg: 4.27 [ 6/43] test_bytes passed
-0:00:32 load avg: 4.27 [ 7/43] test_bz2
-0:00:33 load avg: 4.00 [ 7/43] test_bz2 passed
-0:00:33 load avg: 4.00 [ 8/43] test_cmath
-0:00:34 load avg: 4.00 [ 8/43] test_cmath passed
-0:00:34 load avg: 4.00 [ 9/43] test_codecs
-0:00:39 load avg: 3.84 [ 9/43] test_codecs passed
-0:00:39 load avg: 3.84 [10/43] test_collections
-0:00:43 load avg: 3.61 [10/43] test_collections passed
-0:00:43 load avg: 3.61 [11/43] test_complex
-0:00:44 load avg: 3.61 [11/43] test_complex passed
-0:00:44 load avg: 3.61 [12/43] test_dataclasses
-0:00:46 load avg: 3.61 [12/43] test_dataclasses passed
-0:00:46 load avg: 3.61 [13/43] test_datetime
-0:00:55 load avg: 3.21 [13/43] test_datetime passed
-0:00:55 load avg: 3.21 [14/43] test_decimal
-0:01:02 load avg: 3.04 [14/43] test_decimal passed
-0:01:02 load avg: 3.04 [15/43] test_difflib
-0:01:05 load avg: 2.87 [15/43] test_difflib passed
-0:01:05 load avg: 2.87 [16/43] test_float
-0:01:06 load avg: 2.87 [16/43] test_float passed
-0:01:06 load avg: 2.87 [17/43] test_fstring
-0:01:08 load avg: 2.72 [17/43] test_fstring passed
-0:01:08 load avg: 2.72 [18/43] test_functools
-0:01:13 load avg: 2.66 [18/43] test_functools passed
-0:01:13 load avg: 2.66 [19/43] test_generators
-0:01:14 load avg: 2.66 [19/43] test_generators passed
-0:01:14 load avg: 2.66 [20/43] test_hashlib
-0:01:20 load avg: 2.53 [20/43] test_hashlib passed
-0:01:20 load avg: 2.53 [21/43] test_heapq
-0:01:23 load avg: 2.41 [21/43] test_heapq passed
-0:01:23 load avg: 2.41 [22/43] test_int
-0:01:26 load avg: 2.41 [22/43] test_int passed
-0:01:26 load avg: 2.41 [23/43] test_itertools
-0:01:37 load avg: 2.10 [23/43] test_itertools passed
-0:01:37 load avg: 2.10 [24/43] test_json
-0:01:41 load avg: 2.10 [24/43] test_json passed
-0:01:41 load avg: 2.10 [25/43] test_long
-0:01:50 load avg: 2.01 [25/43] test_long passed
-0:01:50 load avg: 2.01 [26/43] test_lzma
-0:01:50 load avg: 2.01 [26/43] test_lzma passed
-0:01:50 load avg: 2.01 [27/43] test_math
-0:01:57 load avg: 1.85 [27/43] test_math passed
-0:01:57 load avg: 1.85 [28/43] test_memoryview
-0:01:59 load avg: 1.85 [28/43] test_memoryview passed
-0:01:59 load avg: 1.85 [29/43] test_operator
-0:02:00 load avg: 1.85 [29/43] test_operator passed
-0:02:00 load avg: 1.85 [30/43] test_ordered_dict
-0:02:03 load avg: 1.78 [30/43] test_ordered_dict passed
-0:02:03 load avg: 1.78 [31/43] test_patma
-0:02:03 load avg: 1.78 [31/43] test_patma passed
-0:02:03 load avg: 1.78 [32/43] test_pickle
-0:02:29 load avg: 1.59 [32/43] test_pickle passed
-0:02:29 load avg: 1.59 [33/43] test_pprint
-0:02:30 load avg: 1.59 [33/43] test_pprint passed
-0:02:30 load avg: 1.59 [34/43] test_re
-0:02:33 load avg: 1.54 [34/43] test_re passed
-0:02:33 load avg: 1.54 [35/43] test_set
-0:02:51 load avg: 1.42 [35/43] test_set passed
-0:02:51 load avg: 1.42 [36/43] test_sqlite3
-0:02:56 load avg: 1.39 [36/43] test_sqlite3 passed
-0:02:56 load avg: 1.39 [37/43] test_statistics
-0:03:08 load avg: 1.37 [37/43] test_statistics passed
-0:03:08 load avg: 1.37 [38/43] test_str
-0:03:20 load avg: 1.31 [38/43] test_str passed
-0:03:20 load avg: 1.31 [39/43] test_struct
-0:03:23 load avg: 1.29 [39/43] test_struct passed
-0:03:23 load avg: 1.29 [40/43] test_tabnanny
-0:03:24 load avg: 1.29 [40/43] test_tabnanny passed
-0:03:24 load avg: 1.29 [41/43] test_time
-0:03:27 load avg: 1.18 [41/43] test_time passed
-0:03:27 load avg: 1.18 [42/43] test_xml_etree
-0:03:37 load avg: 1.15 [42/43] test_xml_etree passed
-0:03:37 load avg: 1.15 [43/43] test_xml_etree_c
-0:03:42 load avg: 1.14 [43/43] test_xml_etree_c passed
+0:00:00 load avg: 6.07 Run 43 tests sequentially in a single process
+0:00:00 load avg: 6.07 [ 1/43] test_array
+0:00:04 load avg: 5.75 [ 1/43] test_array passed
+0:00:04 load avg: 5.75 [ 2/43] test_base64
+0:00:05 load avg: 5.75 [ 2/43] test_base64 passed
+0:00:05 load avg: 5.75 [ 3/43] test_binascii
+0:00:05 load avg: 5.75 [ 3/43] test_binascii passed
+0:00:05 load avg: 5.75 [ 4/43] test_binop
+0:00:05 load avg: 5.75 [ 4/43] test_binop passed
+0:00:05 load avg: 5.75 [ 5/43] test_bisect
+0:00:06 load avg: 5.75 [ 5/43] test_bisect passed
+0:00:06 load avg: 5.75 [ 6/43] test_bytes
+0:00:32 load avg: 4.11 [ 6/43] test_bytes passed
+0:00:32 load avg: 4.11 [ 7/43] test_bz2
+0:00:34 load avg: 4.11 [ 7/43] test_bz2 passed
+0:00:34 load avg: 4.11 [ 8/43] test_cmath
+0:00:35 load avg: 4.11 [ 8/43] test_cmath passed
+0:00:35 load avg: 4.11 [ 9/43] test_codecs
+0:00:40 load avg: 3.94 [ 9/43] test_codecs passed
+0:00:40 load avg: 3.94 [10/43] test_collections
+0:00:44 load avg: 3.71 [10/43] test_collections passed
+0:00:44 load avg: 3.71 [11/43] test_complex
+0:00:44 load avg: 3.71 [11/43] test_complex passed
+0:00:44 load avg: 3.71 [12/43] test_dataclasses
+0:00:46 load avg: 3.71 [12/43] test_dataclasses passed
+0:00:46 load avg: 3.71 [13/43] test_datetime
+0:00:56 load avg: 3.29 [13/43] test_datetime passed
+0:00:56 load avg: 3.29 [14/43] test_decimal
+0:01:02 load avg: 2.94 [14/43] test_decimal passed
+0:01:02 load avg: 2.94 [15/43] test_difflib
+0:01:06 load avg: 2.94 [15/43] test_difflib passed
+0:01:06 load avg: 2.94 [16/43] test_float
+0:01:06 load avg: 2.78 [16/43] test_float passed
+0:01:06 load avg: 2.78 [17/43] test_fstring
+0:01:08 load avg: 2.78 [17/43] test_fstring passed
+0:01:08 load avg: 2.78 [18/43] test_functools
+0:01:14 load avg: 2.72 [18/43] test_functools passed
+0:01:14 load avg: 2.72 [19/43] test_generators
+0:01:15 load avg: 2.72 [19/43] test_generators passed
+0:01:15 load avg: 2.72 [20/43] test_hashlib
+0:01:21 load avg: 2.58 [20/43] test_hashlib passed
+0:01:21 load avg: 2.58 [21/43] test_heapq
+0:01:24 load avg: 2.45 [21/43] test_heapq passed
+0:01:24 load avg: 2.45 [22/43] test_int
+0:01:27 load avg: 2.34 [22/43] test_int passed
+0:01:27 load avg: 2.34 [23/43] test_itertools
+0:01:38 load avg: 2.13 [23/43] test_itertools passed
+0:01:38 load avg: 2.13 [24/43] test_json
+0:01:42 load avg: 2.04 [24/43] test_json passed
+0:01:42 load avg: 2.04 [25/43] test_long
+0:01:50 load avg: 2.04 [25/43] test_long passed
+0:01:50 load avg: 2.04 [26/43] test_lzma
+0:01:51 load avg: 2.04 [26/43] test_lzma passed
+0:01:51 load avg: 2.04 [27/43] test_math
+0:01:58 load avg: 1.88 [27/43] test_math passed
+0:01:58 load avg: 1.88 [28/43] test_memoryview
+0:02:00 load avg: 1.88 [28/43] test_memoryview passed
+0:02:00 load avg: 1.88 [29/43] test_operator
+0:02:01 load avg: 1.88 [29/43] test_operator passed
+0:02:01 load avg: 1.88 [30/43] test_ordered_dict
+0:02:04 load avg: 1.81 [30/43] test_ordered_dict passed
+0:02:04 load avg: 1.81 [31/43] test_patma
+0:02:04 load avg: 1.81 [31/43] test_patma passed
+0:02:04 load avg: 1.81 [32/43] test_pickle
+0:02:30 load avg: 1.68 [32/43] test_pickle passed
+0:02:30 load avg: 1.68 [33/43] test_pprint
+0:02:31 load avg: 1.68 [33/43] test_pprint passed
+0:02:31 load avg: 1.68 [34/43] test_re
+0:02:35 load avg: 1.62 [34/43] test_re passed
+0:02:35 load avg: 1.62 [35/43] test_set
+0:02:52 load avg: 1.45 [35/43] test_set passed
+0:02:52 load avg: 1.45 [36/43] test_sqlite3
+0:02:58 load avg: 1.49 [36/43] test_sqlite3 passed
+0:02:58 load avg: 1.49 [37/43] test_statistics
+0:03:09 load avg: 1.41 [37/43] test_statistics passed
+0:03:09 load avg: 1.41 [38/43] test_str
+0:03:22 load avg: 1.32 [38/43] test_str passed
+0:03:22 load avg: 1.32 [39/43] test_struct
+0:03:25 load avg: 1.32 [39/43] test_struct passed
+0:03:25 load avg: 1.32 [40/43] test_tabnanny
+0:03:26 load avg: 1.32 [40/43] test_tabnanny passed
+0:03:26 load avg: 1.32 [41/43] test_time
+0:03:30 load avg: 1.22 [41/43] test_time passed
+0:03:30 load avg: 1.22 [42/43] test_xml_etree
+0:03:39 load avg: 1.18 [42/43] test_xml_etree passed
+0:03:39 load avg: 1.18 [43/43] test_xml_etree_c
+0:03:45 load avg: 1.25 [43/43] test_xml_etree_c passed
 
-Total duration: 3 min 42 sec
+Total duration: 3 min 45 sec
 Total tests: run=10,681 skipped=489
 Total test files: run=43/43
 Result: SUCCESS
@@ -1190,8 +1190,8 @@ gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow 
 gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/xxlimited_35.c -o Modules/xxlimited_35.o
 gcc  -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/xxlimited_3_13.c -o Modules/xxlimited_3_13.o
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -o Programs/_testembed.o ./Programs/_testembed.c
-(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4b/bin/python3.16'; fi; sed 1d ./Tools/scripts/idle3) > build/scripts-3.16/idle3.16
-(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4b/bin/python3.16'; fi; sed 1d ./Tools/scripts/pydoc3) > build/scripts-3.16/pydoc3.16
+(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4c/bin/python3.16'; fi; sed 1d ./Tools/scripts/idle3) > build/scripts-3.16/idle3.16
+(if test "no" = yes; then sed "s,@PYTHON@,python3.16," ./Misc/relocatable-script-header.in; else printf '%s\n' '#!/mnt/data/shared/fstring-uop/py-stage4c/bin/python3.16'; fi; sed 1d ./Tools/scripts/pydoc3) > build/scripts-3.16/pydoc3.16
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DGITVERSION="\"`LC_ALL=C git --git-dir ./.git --work-tree . rev-parse --short HEAD`\"" -DGITTAG="\"`LC_ALL=C git --git-dir ./.git --work-tree . describe --all --always --dirty`\"" -DGITBRANCH="\"`LC_ALL=C git --git-dir ./.git --work-tree . name-rev --name-only HEAD`\"" \
       -o Modules/getbuildinfo.o ./Modules/getbuildinfo.c
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DGITVERSION="\"`LC_ALL=C git --git-dir ./.git --work-tree . rev-parse --short HEAD`\"" -DGITTAG="\"`LC_ALL=C git --git-dir ./.git --work-tree . describe --all --always --dirty`\"" -DGITBRANCH="\"`LC_ALL=C git --git-dir ./.git --work-tree . name-rev --name-only HEAD`\"" \
@@ -1208,12 +1208,12 @@ gcc -shared   -fno-semantic-interposition   Modules/_queuemodule.o   -o Modules/
 gcc -shared   -fno-semantic-interposition   Modules/_randommodule.o   -o Modules/_random.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/_remote_debugging/module.o Modules/_remote_debugging/gc_stats.o Modules/_remote_debugging/object_reading.o Modules/_remote_debugging/code_objects.o Modules/_remote_debugging/frames.o Modules/_remote_debugging/frame_cache.o Modules/_remote_debugging/threads.o Modules/_remote_debugging/asyncio.o Modules/_remote_debugging/binary_io_writer.o Modules/_remote_debugging/binary_io_reader.o Modules/_remote_debugging/subprocess.o Modules/_remote_debugging/interpreters.o   -o Modules/_remote_debugging.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/_struct.o   -o Modules/_struct.cpython-316-x86_64-linux-gnu.so
-gcc -shared   -fno-semantic-interposition   Modules/_interpretersmodule.o   -o Modules/_interpreters.cpython-316-x86_64-linux-gnu.so
-gcc -shared   -fno-semantic-interposition   Modules/_interpchannelsmodule.o   -o Modules/_interpchannels.cpython-316-x86_64-linux-gnu.so
 ./Programs/_testembed.c: In function ‘main’:
+gcc -shared   -fno-semantic-interposition   Modules/_interpretersmodule.o   -o Modules/_interpreters.cpython-316-x86_64-linux-gnu.so
 ./Programs/_testembed.c:3360:1: warning: ‘/mnt/data/shared/fstring-uop/cpython-main/Programs/_testembed.gcda’ profile count data file not found [-Wmissing-profile]
  3360 | }
       | ^
+gcc -shared   -fno-semantic-interposition   Modules/_interpchannelsmodule.o   -o Modules/_interpchannels.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/_interpqueuesmodule.o   -o Modules/_interpqueues.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/_zoneinfo.o   -o Modules/_zoneinfo.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/mathmodule.o -lm  -o Modules/math.cpython-316-x86_64-linux-gnu.so
@@ -1277,15 +1277,15 @@ gcc -I./Modules/expat -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno
 gcc -I./Modules/expat -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -fPIC -c ./Modules/_elementtree.c -o Modules/_elementtree.o
 gcc -shared   -fno-semantic-interposition   Modules/_testlimitedcapi.o Modules/_testlimitedcapi/abstract.o Modules/_testlimitedcapi/buffer.o Modules/_testlimitedcapi/bytearray.o Modules/_testlimitedcapi/bytes.o Modules/_testlimitedcapi/capsule.o Modules/_testlimitedcapi/codec.o Modules/_testlimitedcapi/complex.o Modules/_testlimitedcapi/dict.o Modules/_testlimitedcapi/eval.o Modules/_testlimitedcapi/float.o Modules/_testlimitedcapi/heaptype_relative.o Modules/_testlimitedcapi/import.o Modules/_testlimitedcapi/list.o Modules/_testlimitedcapi/long.o Modules/_testlimitedcapi/object.o Modules/_testlimitedcapi/pyos.o Modules/_testlimitedcapi/set.o Modules/_testlimitedcapi/slice.o Modules/_testlimitedcapi/slots.o Modules/_testlimitedcapi/sys.o Modules/_testlimitedcapi/threadstate.o Modules/_testlimitedcapi/tuple.o Modules/_testlimitedcapi/unicode.o Modules/_testlimitedcapi/vectorcall_limited.o Modules/_testlimitedcapi/version.o Modules/_testlimitedcapi/file.o Modules/_testlimitedcapi/weakref.o Modules/_testlimitedcapi/run.o Modules/_testlimitedcapi/type.o Modules/_testlimitedcapi/hash.o Modules/_testlimitedcapi/build.o   -o Modules/_testlimitedcapi.cpython-316-x86_64-linux-gnu.so
 gcc -shared   -fno-semantic-interposition   Modules/_testinternalcapi.o Modules/_testinternalcapi/test_lock.o Modules/_testinternalcapi/pytime.o Modules/_testinternalcapi/set.o Modules/_testinternalcapi/test_critical_sections.o Modules/_testinternalcapi/complex.o Modules/_testinternalcapi/interpreter.o Modules/_testinternalcapi/tokenizer.o Modules/_testinternalcapi/tuple.o Modules/_testinternalcapi/typecache.o   -o Modules/_testinternalcapi.cpython-316-x86_64-linux-gnu.so
+gcc -shared   -fno-semantic-interposition   Modules/_testclinic.o   -o Modules/_testclinic.cpython-316-x86_64-linux-gnu.so
 ./Programs/_freeze_module getpath ./Modules/getpath.py Python/frozen_modules/getpath.h
 ./Programs/_freeze_module importlib._bootstrap ./Lib/importlib/_bootstrap.py Python/frozen_modules/importlib._bootstrap.h
 ./Programs/_freeze_module importlib._bootstrap_external ./Lib/importlib/_bootstrap_external.py Python/frozen_modules/importlib._bootstrap_external.h
 ./Programs/_freeze_module zipimport ./Lib/zipimport.py Python/frozen_modules/zipimport.h
 ./Programs/_freeze_module builtins ./Lib/_pybuiltins.py Python/frozen_modules/builtins.h
-gcc -shared   -fno-semantic-interposition   Modules/_testclinic.o   -o Modules/_testclinic.cpython-316-x86_64-linux-gnu.so
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -DPYTHONPATH='""' \
-	-DPREFIX='"/mnt/data/shared/fstring-uop/py-stage4b"' \
-	-DEXEC_PREFIX='"/mnt/data/shared/fstring-uop/py-stage4b"' \
+	-DPREFIX='"/mnt/data/shared/fstring-uop/py-stage4c"' \
+	-DEXEC_PREFIX='"/mnt/data/shared/fstring-uop/py-stage4c"' \
 	-DVERSION='"3.16"' \
 	-DVPATH='""' \
 	-DPLATLIBDIR='"lib"' \
@@ -1320,22 +1320,22 @@ gcc -shared   -fno-semantic-interposition   Modules/pyexpat.o -lm Modules/expat/
 gcc -c -fno-omit-frame-pointer -mno-omit-leaf-frame-pointer  -fno-strict-overflow -Wsign-compare -DNDEBUG -g -O3 -Wall -falign-functions=64   -fno-semantic-interposition -std=c11 -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wstrict-prototypes -Werror=implicit-function-declaration -fvisibility=hidden -fprofile-use -fprofile-correction -I./Include/internal -I./Include/internal/mimalloc  -I. -I./Include    -DPy_BUILD_CORE -o Python/frozen.o Python/frozen.c
 rm -f libpython3.16.a
 ar rcs libpython3.16.a Modules/getbuildinfo.o Parser/token.o  Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/parser_invalid.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/lexer.o Parser/lexer/layout.o Parser/lexer/number.o Parser/lexer/state.o Parser/lexer/string.o Parser/tokenizer/decoder.o Parser/tokenizer/api.o Parser/tokenizer/reader.o Parser/tokenizer/source.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/interpolationobject.o Objects/iterobject.o Objects/lazyimportobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/sentinelobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/templateobject.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicode_format.o Objects/unicode_formatter.o Objects/unicode_writer.o Objects/unicodectype.o Objects/unicodeobject.o Objects/unionobject.o Objects/weakrefobject.o Python/asm_trampoline_x86_64.o Python/_contextvars.o Python/_strptime.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_preprocess.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/codegen.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/index_pool.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/jit_publish.o  Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pystats.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/slots.o Python/slots_generated.o Python/stackrefs.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/typecache.o Python/uniqueid.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/jit_unwind.o Python/remote_debugging.o Python/dynload_shlib.o     Modules/config.o Modules/main.o Modules/gcmodule.o Modules/_asynciomodule.o  Modules/atexitmodule.o  Modules/faulthandler.o  Modules/posixmodule.o  Modules/signalmodule.o  Modules/_tracemalloc.o  Modules/_suggestions.o  Modules/_datetimemodule.o  Modules/_codecsmodule.o  Modules/_collectionsmodule.o  Modules/errnomodule.o  Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o  Modules/itertoolsmodule.o  Modules/_sre/sre.o  Modules/_sysconfig.o  Modules/_threadmodule.o  Modules/timemodule.o  Modules/_typesmodule.o  Modules/_typingmodule.o  Modules/_weakref.o  Modules/_abc.o  Modules/_functoolsmodule.o  Modules/_localemodule.o  Modules/_opcode.o  Modules/_operator.o  Modules/_stat.o  Modules/symtablemodule.o  Modules/pwdmodule.o Modules/getpath.o Python/frozen.o
+gcc -shared   -fno-semantic-interposition   Modules/_elementtree.o   -o Modules/_elementtree.cpython-316-x86_64-linux-gnu.so
 gcc    -fno-semantic-interposition  -Xlinker -export-dynamic -o python Programs/python.o  Modules/getbuildinfo.o Parser/token.o  Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/parser_invalid.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/lexer.o Parser/lexer/layout.o Parser/lexer/number.o Parser/lexer/state.o Parser/lexer/string.o Parser/tokenizer/decoder.o Parser/tokenizer/api.o Parser/tokenizer/reader.o Parser/tokenizer/source.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/interpolationobject.o Objects/iterobject.o Objects/lazyimportobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/sentinelobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/templateobject.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicode_format.o Objects/unicode_formatter.o Objects/unicode_writer.o Objects/unicodectype.o Objects/unicodeobject.o Objects/unionobject.o Objects/weakrefobject.o Python/asm_trampoline_x86_64.o Python/_contextvars.o Python/_strptime.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_preprocess.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/codegen.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/index_pool.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/jit_publish.o  Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pystats.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/slots.o Python/slots_generated.o Python/stackrefs.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/typecache.o Python/uniqueid.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/jit_unwind.o Python/remote_debugging.o Python/dynload_shlib.o     Modules/config.o Modules/main.o Modules/gcmodule.o Modules/_asynciomodule.o  Modules/atexitmodule.o  Modules/faulthandler.o  Modules/posixmodule.o  Modules/signalmodule.o  Modules/_tracemalloc.o  Modules/_suggestions.o  Modules/_datetimemodule.o  Modules/_codecsmodule.o  Modules/_collectionsmodule.o  Modules/errnomodule.o  Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o  Modules/itertoolsmodule.o  Modules/_sre/sre.o  Modules/_sysconfig.o  Modules/_threadmodule.o  Modules/timemodule.o  Modules/_typesmodule.o  Modules/_typingmodule.o  Modules/_weakref.o  Modules/_abc.o  Modules/_functoolsmodule.o  Modules/_localemodule.o  Modules/_opcode.o  Modules/_operator.o  Modules/_stat.o  Modules/symtablemodule.o  Modules/pwdmodule.o Modules/getpath.o Python/frozen.o -ldl         -lm                      -lm 
 gcc    -fno-semantic-interposition  -Xlinker -export-dynamic -o Programs/_testembed Programs/_testembed.o  Modules/getbuildinfo.o Parser/token.o  Parser/pegen.o Parser/pegen_errors.o Parser/action_helpers.o Parser/parser.o Parser/parser_invalid.o Parser/string_parser.o Parser/peg_api.o Parser/lexer/lexer.o Parser/lexer/layout.o Parser/lexer/number.o Parser/lexer/state.o Parser/lexer/string.o Parser/tokenizer/decoder.o Parser/tokenizer/api.o Parser/tokenizer/reader.o Parser/tokenizer/source.o Parser/tokenizer/helpers.o Parser/myreadline.o Objects/abstract.o Objects/boolobject.o Objects/bytes_methods.o Objects/bytearrayobject.o Objects/bytesobject.o Objects/call.o Objects/capsule.o Objects/cellobject.o Objects/classobject.o Objects/codeobject.o Objects/complexobject.o Objects/descrobject.o Objects/enumobject.o Objects/exceptions.o Objects/genericaliasobject.o Objects/genobject.o Objects/fileobject.o Objects/floatobject.o Objects/frameobject.o Objects/funcobject.o Objects/interpolationobject.o Objects/iterobject.o Objects/lazyimportobject.o Objects/listobject.o Objects/longobject.o Objects/dictobject.o Objects/odictobject.o Objects/memoryobject.o Objects/methodobject.o Objects/moduleobject.o Objects/namespaceobject.o Objects/object.o Objects/obmalloc.o Objects/picklebufobject.o Objects/rangeobject.o Objects/sentinelobject.o Objects/setobject.o Objects/sliceobject.o Objects/structseq.o Objects/templateobject.o Objects/tupleobject.o Objects/typeobject.o Objects/typevarobject.o Objects/unicode_format.o Objects/unicode_formatter.o Objects/unicode_writer.o Objects/unicodectype.o Objects/unicodeobject.o Objects/unionobject.o Objects/weakrefobject.o Python/asm_trampoline_x86_64.o Python/_contextvars.o Python/_strptime.o Python/_warnings.o Python/Python-ast.o Python/Python-tokenize.o Python/asdl.o Python/assemble.o Python/ast.o Python/ast_preprocess.o Python/ast_unparse.o Python/bltinmodule.o Python/brc.o Python/ceval.o Python/codecs.o Python/codegen.o Python/compile.o Python/context.o Python/critical_section.o Python/crossinterp.o Python/dynamic_annotations.o Python/errors.o Python/flowgraph.o Python/frame.o Python/frozenmain.o Python/future.o Python/gc.o Python/gc_free_threading.o Python/gc_gil.o Python/getargs.o Python/getcompiler.o Python/getcopyright.o Python/getplatform.o Python/getversion.o Python/ceval_gil.o Python/hamt.o Python/hashtable.o Python/import.o Python/importdl.o Python/index_pool.o Python/initconfig.o Python/interpconfig.o Python/instrumentation.o Python/instruction_sequence.o Python/intrinsics.o Python/jit.o Python/jit_publish.o  Python/legacy_tracing.o Python/lock.o Python/marshal.o Python/modsupport.o Python/mysnprintf.o Python/mystrtoul.o Python/object_stack.o Python/optimizer.o Python/optimizer_analysis.o Python/optimizer_symbols.o Python/parking_lot.o Python/pathconfig.o Python/preconfig.o Python/pyarena.o Python/pyctype.o Python/pyfpe.o Python/pyhash.o Python/pylifecycle.o Python/pymath.o Python/pystate.o Python/pystats.o Python/pythonrun.o Python/pytime.o Python/qsbr.o Python/bootstrap_hash.o Python/specialize.o Python/slots.o Python/slots_generated.o Python/stackrefs.o Python/structmember.o Python/symtable.o Python/sysmodule.o Python/thread.o Python/traceback.o Python/tracemalloc.o Python/typecache.o Python/uniqueid.o Python/getopt.o Python/pystrcmp.o Python/pystrtod.o Python/pystrhex.o Python/dtoa.o Python/fileutils.o Python/suggestions.o Python/perf_trampoline.o Python/perf_jit_trampoline.o Python/jit_unwind.o Python/remote_debugging.o Python/dynload_shlib.o     Modules/config.o Modules/main.o Modules/gcmodule.o Modules/_asynciomodule.o  Modules/atexitmodule.o  Modules/faulthandler.o  Modules/posixmodule.o  Modules/signalmodule.o  Modules/_tracemalloc.o  Modules/_suggestions.o  Modules/_datetimemodule.o  Modules/_codecsmodule.o  Modules/_collectionsmodule.o  Modules/errnomodule.o  Modules/_io/_iomodule.o Modules/_io/iobase.o Modules/_io/fileio.o Modules/_io/bytesio.o Modules/_io/bufferedio.o Modules/_io/textio.o Modules/_io/stringio.o  Modules/itertoolsmodule.o  Modules/_sre/sre.o  Modules/_sysconfig.o  Modules/_threadmodule.o  Modules/timemodule.o  Modules/_typesmodule.o  Modules/_typingmodule.o  Modules/_weakref.o  Modules/_abc.o  Modules/_functoolsmodule.o  Modules/_localemodule.o  Modules/_opcode.o  Modules/_operator.o  Modules/_stat.o  Modules/symtablemodule.o  Modules/pwdmodule.o Modules/getpath.o Python/frozen.o -ldl         -lm                      -lm 
-gcc -shared   -fno-semantic-interposition   Modules/_elementtree.o   -o Modules/_elementtree.cpython-316-x86_64-linux-gnu.so
 ./python -E -S -X pathconfig_warnings=0 -m sysconfig --generate-posix-vars ;\
 if test $? -ne 0 ; then \
 	echo "generate-posix-vars failed" ; \
 	rm -f ./pybuilddir.txt ; \
 	exit 1 ; \
 fi
+gcc -shared   -fno-semantic-interposition   Modules/_ctypes/_ctypes_test.o -lm  -o Modules/_ctypes_test.cpython-316-x86_64-linux-gnu.so
 Written build/lib.linux-x86_64-3.16/_sysconfigdata__linux_x86_64-linux-gnu.py
 Written build/lib.linux-x86_64-3.16/_sysconfig_vars__linux_x86_64-linux-gnu.json
 ./python -E -c 'import sys ; from sysconfig import get_platform ; print("%s-%d.%d" % (get_platform(), *sys.version_info[:2]))' >platform
 ./python -E ./Tools/build/generate-build-details.py \
 	--relative-paths --installed-location \
 	`cat pybuilddir.txt`/build-details.json
-gcc -shared   -fno-semantic-interposition   Modules/_ctypes/_ctypes_test.o -lm  -o Modules/_ctypes_test.cpython-316-x86_64-linux-gnu.so
 The necessary bits to build these optional modules were not found:
 _dbm                  _decimal              _gdbm              
 _hashlib              _ssl                  _tkinter           

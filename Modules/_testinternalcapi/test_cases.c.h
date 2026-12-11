@@ -6443,6 +6443,174 @@
             DISPATCH();
         }
 
+        TARGET(FORMAT_WITH_SPEC_LONG) {
+            #if _Py_TAIL_CALL_INTERP
+            int opcode = FORMAT_WITH_SPEC_LONG;
+            (void)(opcode);
+            #endif
+            _Py_CODEUNIT* const this_instr = next_instr;
+            (void)this_instr;
+            frame->instr_ptr = next_instr;
+            next_instr += 10;
+            INSTRUCTION_STATS(FORMAT_WITH_SPEC_LONG);
+            static_assert(INLINE_CACHE_ENTRIES_FORMAT_WITH_SPEC == 9, "incorrect cache size");
+            _PyStackRef value;
+            _PyStackRef fmt_spec;
+            _PyStackRef res;
+            /* Skip 1 cache entry */
+            // _GUARD_FORMAT_LONG
+            {
+                fmt_spec = stack_pointer[-1];
+                value = stack_pointer[-2];
+                PyObject *spec_str = read_obj(&this_instr[2].cache);
+                PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+                PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+                if (!PyLong_CheckExact(value_o)) {
+                    UPDATE_MISS_STATS(FORMAT_WITH_SPEC);
+                    assert(_PyOpcode_Deopt[opcode] == (FORMAT_WITH_SPEC));
+                    JUMP_TO_PREDICTED(FORMAT_WITH_SPEC);
+                }
+                if ((PyObject *)spec_str != spec_o) {
+                    UPDATE_MISS_STATS(FORMAT_WITH_SPEC);
+                    assert(_PyOpcode_Deopt[opcode] == (FORMAT_WITH_SPEC));
+                    JUMP_TO_PREDICTED(FORMAT_WITH_SPEC);
+                }
+            }
+            // _FORMAT_LONG_SPEC
+            {
+                PyObject *parsed_spec = read_obj(&this_instr[6].cache);
+                PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+                PyObject *res_o;
+                _PyUnicodeWriter writer;
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                _PyUnicodeWriter_Init(&writer);
+                _PyFrame_StackPointerInvalidate(frame);
+                if (_PyLong_FormatWithParsedSpec(
+                        &writer, value_o, (void *)parsed_spec) == -1) {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    _PyUnicodeWriter_Dealloc(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    res_o = NULL;
+                }
+                else {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    res_o = _PyUnicodeWriter_Finish(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                }
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                _PyStackRef tmp = fmt_spec;
+                fmt_spec = PyStackRef_NULL;
+                stack_pointer[-1] = fmt_spec;
+                PyStackRef_CLOSE(tmp);
+                _PyFrame_StackPointerInvalidate(frame);
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                tmp = value;
+                value = PyStackRef_NULL;
+                stack_pointer[-2] = value;
+                PyStackRef_CLOSE(tmp);
+                _PyFrame_StackPointerInvalidate(frame);
+                stack_pointer += -2;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                if (res_o == NULL) {
+                    JUMP_TO_LABEL(error);
+                }
+                res = PyStackRef_FromPyObjectSteal(res_o);
+            }
+            stack_pointer[0] = res;
+            stack_pointer += 1;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+            DISPATCH();
+        }
+
+        TARGET(FORMAT_WITH_SPEC_STR) {
+            #if _Py_TAIL_CALL_INTERP
+            int opcode = FORMAT_WITH_SPEC_STR;
+            (void)(opcode);
+            #endif
+            _Py_CODEUNIT* const this_instr = next_instr;
+            (void)this_instr;
+            frame->instr_ptr = next_instr;
+            next_instr += 10;
+            INSTRUCTION_STATS(FORMAT_WITH_SPEC_STR);
+            static_assert(INLINE_CACHE_ENTRIES_FORMAT_WITH_SPEC == 9, "incorrect cache size");
+            _PyStackRef value;
+            _PyStackRef fmt_spec;
+            _PyStackRef res;
+            /* Skip 1 cache entry */
+            // _GUARD_FORMAT_STR
+            {
+                fmt_spec = stack_pointer[-1];
+                value = stack_pointer[-2];
+                PyObject *spec_str = read_obj(&this_instr[2].cache);
+                PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+                PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+                if (!PyUnicode_CheckExact(value_o)) {
+                    UPDATE_MISS_STATS(FORMAT_WITH_SPEC);
+                    assert(_PyOpcode_Deopt[opcode] == (FORMAT_WITH_SPEC));
+                    JUMP_TO_PREDICTED(FORMAT_WITH_SPEC);
+                }
+                if ((PyObject *)spec_str != spec_o) {
+                    UPDATE_MISS_STATS(FORMAT_WITH_SPEC);
+                    assert(_PyOpcode_Deopt[opcode] == (FORMAT_WITH_SPEC));
+                    JUMP_TO_PREDICTED(FORMAT_WITH_SPEC);
+                }
+            }
+            // _FORMAT_STR_SPEC
+            {
+                PyObject *parsed_spec = read_obj(&this_instr[6].cache);
+                PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+                PyObject *res_o;
+                _PyUnicodeWriter writer;
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                _PyUnicodeWriter_Init(&writer);
+                _PyFrame_StackPointerInvalidate(frame);
+                if (_PyUnicodeStr_FormatWithParsedSpec(
+                        &writer, value_o, (void *)parsed_spec) == -1) {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    _PyUnicodeWriter_Dealloc(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    res_o = NULL;
+                }
+                else {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    res_o = _PyUnicodeWriter_Finish(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                }
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                _PyStackRef tmp = fmt_spec;
+                fmt_spec = PyStackRef_NULL;
+                stack_pointer[-1] = fmt_spec;
+                PyStackRef_CLOSE(tmp);
+                _PyFrame_StackPointerInvalidate(frame);
+                assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                _PyFrame_StackPointerValidate(frame);
+                tmp = value;
+                value = PyStackRef_NULL;
+                stack_pointer[-2] = value;
+                PyStackRef_CLOSE(tmp);
+                _PyFrame_StackPointerInvalidate(frame);
+                stack_pointer += -2;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                if (res_o == NULL) {
+                    JUMP_TO_LABEL(error);
+                }
+                res = PyStackRef_FromPyObjectSteal(res_o);
+            }
+            stack_pointer[0] = res;
+            stack_pointer += 1;
+            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+            DISPATCH();
+        }
+
         TARGET(FOR_ITER) {
             #if _Py_TAIL_CALL_INTERP
             int opcode = FOR_ITER;

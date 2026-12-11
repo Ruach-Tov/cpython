@@ -373,6 +373,10 @@ const uint32_t _PyUop_Flags[MAX_UOP_ID+1] = {
     [_FORMAT_WITH_SPEC] = HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
     [_GUARD_FORMAT_FLOAT] = HAS_EXIT_FLAG,
     [_FORMAT_FLOAT_SPEC] = HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
+    [_GUARD_FORMAT_LONG] = HAS_EXIT_FLAG,
+    [_FORMAT_LONG_SPEC] = HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
+    [_GUARD_FORMAT_STR] = HAS_EXIT_FLAG,
+    [_FORMAT_STR_SPEC] = HAS_ERROR_FLAG | HAS_ESCAPES_FLAG,
     [_COPY_1] = HAS_PURE_FLAG,
     [_COPY_2] = HAS_PURE_FLAG,
     [_COPY_3] = HAS_PURE_FLAG,
@@ -3491,6 +3495,42 @@ const _PyUopCachingInfo _PyUop_Caching[MAX_UOP_ID+1] = {
             { -1, -1, -1 },
         },
     },
+    [_GUARD_FORMAT_LONG] = {
+        .best = { 0, 1, 2, 3 },
+        .entries = {
+            { 2, 0, _GUARD_FORMAT_LONG_r02 },
+            { 2, 1, _GUARD_FORMAT_LONG_r12 },
+            { 2, 2, _GUARD_FORMAT_LONG_r22 },
+            { 3, 3, _GUARD_FORMAT_LONG_r33 },
+        },
+    },
+    [_FORMAT_LONG_SPEC] = {
+        .best = { 2, 2, 2, 2 },
+        .entries = {
+            { -1, -1, -1 },
+            { -1, -1, -1 },
+            { 1, 2, _FORMAT_LONG_SPEC_r21 },
+            { -1, -1, -1 },
+        },
+    },
+    [_GUARD_FORMAT_STR] = {
+        .best = { 0, 1, 2, 3 },
+        .entries = {
+            { 2, 0, _GUARD_FORMAT_STR_r02 },
+            { 2, 1, _GUARD_FORMAT_STR_r12 },
+            { 2, 2, _GUARD_FORMAT_STR_r22 },
+            { 3, 3, _GUARD_FORMAT_STR_r33 },
+        },
+    },
+    [_FORMAT_STR_SPEC] = {
+        .best = { 2, 2, 2, 2 },
+        .entries = {
+            { -1, -1, -1 },
+            { -1, -1, -1 },
+            { 1, 2, _FORMAT_STR_SPEC_r21 },
+            { -1, -1, -1 },
+        },
+    },
     [_COPY_1] = {
         .best = { 0, 1, 2, 2 },
         .entries = {
@@ -4695,6 +4735,16 @@ const uint16_t _PyUop_Uncached[MAX_UOP_REGS_ID+1] = {
     [_GUARD_FORMAT_FLOAT_r22] = _GUARD_FORMAT_FLOAT,
     [_GUARD_FORMAT_FLOAT_r33] = _GUARD_FORMAT_FLOAT,
     [_FORMAT_FLOAT_SPEC_r21] = _FORMAT_FLOAT_SPEC,
+    [_GUARD_FORMAT_LONG_r02] = _GUARD_FORMAT_LONG,
+    [_GUARD_FORMAT_LONG_r12] = _GUARD_FORMAT_LONG,
+    [_GUARD_FORMAT_LONG_r22] = _GUARD_FORMAT_LONG,
+    [_GUARD_FORMAT_LONG_r33] = _GUARD_FORMAT_LONG,
+    [_FORMAT_LONG_SPEC_r21] = _FORMAT_LONG_SPEC,
+    [_GUARD_FORMAT_STR_r02] = _GUARD_FORMAT_STR,
+    [_GUARD_FORMAT_STR_r12] = _GUARD_FORMAT_STR,
+    [_GUARD_FORMAT_STR_r22] = _GUARD_FORMAT_STR,
+    [_GUARD_FORMAT_STR_r33] = _GUARD_FORMAT_STR,
+    [_FORMAT_STR_SPEC_r21] = _FORMAT_STR_SPEC,
     [_COPY_1_r02] = _COPY_1,
     [_COPY_1_r12] = _COPY_1,
     [_COPY_1_r23] = _COPY_1,
@@ -5248,8 +5298,12 @@ const char *const _PyOpcode_uop_name[MAX_UOP_REGS_ID+1] = {
     [_FATAL_ERROR_r33] = "_FATAL_ERROR_r33",
     [_FORMAT_FLOAT_SPEC] = "_FORMAT_FLOAT_SPEC",
     [_FORMAT_FLOAT_SPEC_r21] = "_FORMAT_FLOAT_SPEC_r21",
+    [_FORMAT_LONG_SPEC] = "_FORMAT_LONG_SPEC",
+    [_FORMAT_LONG_SPEC_r21] = "_FORMAT_LONG_SPEC_r21",
     [_FORMAT_SIMPLE] = "_FORMAT_SIMPLE",
     [_FORMAT_SIMPLE_r11] = "_FORMAT_SIMPLE_r11",
+    [_FORMAT_STR_SPEC] = "_FORMAT_STR_SPEC",
+    [_FORMAT_STR_SPEC_r21] = "_FORMAT_STR_SPEC_r21",
     [_FORMAT_WITH_SPEC] = "_FORMAT_WITH_SPEC",
     [_FORMAT_WITH_SPEC_r21] = "_FORMAT_WITH_SPEC_r21",
     [_FOR_ITER_GEN_FRAME] = "_FOR_ITER_GEN_FRAME",
@@ -5425,6 +5479,16 @@ const char *const _PyOpcode_uop_name[MAX_UOP_REGS_ID+1] = {
     [_GUARD_FORMAT_FLOAT_r12] = "_GUARD_FORMAT_FLOAT_r12",
     [_GUARD_FORMAT_FLOAT_r22] = "_GUARD_FORMAT_FLOAT_r22",
     [_GUARD_FORMAT_FLOAT_r33] = "_GUARD_FORMAT_FLOAT_r33",
+    [_GUARD_FORMAT_LONG] = "_GUARD_FORMAT_LONG",
+    [_GUARD_FORMAT_LONG_r02] = "_GUARD_FORMAT_LONG_r02",
+    [_GUARD_FORMAT_LONG_r12] = "_GUARD_FORMAT_LONG_r12",
+    [_GUARD_FORMAT_LONG_r22] = "_GUARD_FORMAT_LONG_r22",
+    [_GUARD_FORMAT_LONG_r33] = "_GUARD_FORMAT_LONG_r33",
+    [_GUARD_FORMAT_STR] = "_GUARD_FORMAT_STR",
+    [_GUARD_FORMAT_STR_r02] = "_GUARD_FORMAT_STR_r02",
+    [_GUARD_FORMAT_STR_r12] = "_GUARD_FORMAT_STR_r12",
+    [_GUARD_FORMAT_STR_r22] = "_GUARD_FORMAT_STR_r22",
+    [_GUARD_FORMAT_STR_r33] = "_GUARD_FORMAT_STR_r33",
     [_GUARD_GLOBALS_VERSION] = "_GUARD_GLOBALS_VERSION",
     [_GUARD_GLOBALS_VERSION_r00] = "_GUARD_GLOBALS_VERSION_r00",
     [_GUARD_GLOBALS_VERSION_r11] = "_GUARD_GLOBALS_VERSION_r11",
@@ -6905,6 +6969,14 @@ int _PyUop_num_popped(int opcode, int oparg)
         case _GUARD_FORMAT_FLOAT:
             return 0;
         case _FORMAT_FLOAT_SPEC:
+            return 2;
+        case _GUARD_FORMAT_LONG:
+            return 0;
+        case _FORMAT_LONG_SPEC:
+            return 2;
+        case _GUARD_FORMAT_STR:
+            return 0;
+        case _FORMAT_STR_SPEC:
             return 2;
         case _COPY_1:
             return 0;

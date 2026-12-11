@@ -208,6 +208,10 @@ int _PyOpcode_num_popped(int opcode, int oparg)  {
             return 2;
         case FORMAT_WITH_SPEC_FLOAT:
             return 2;
+        case FORMAT_WITH_SPEC_LONG:
+            return 2;
+        case FORMAT_WITH_SPEC_STR:
+            return 2;
         case FOR_ITER:
             return 2;
         case FOR_ITER_GEN:
@@ -709,6 +713,10 @@ int _PyOpcode_num_pushed(int opcode, int oparg)  {
             return 1;
         case FORMAT_WITH_SPEC_FLOAT:
             return 1;
+        case FORMAT_WITH_SPEC_LONG:
+            return 1;
+        case FORMAT_WITH_SPEC_STR:
+            return 1;
         case FOR_ITER:
             return 3;
         case FOR_ITER_GEN:
@@ -1199,6 +1207,8 @@ const struct opcode_metadata _PyOpcode_opcode_metadata[269] = {
     [FORMAT_SIMPLE] = { true, INSTR_FMT_IX, HAS_ERROR_FLAG | HAS_ESCAPES_FLAG },
     [FORMAT_WITH_SPEC] = { true, INSTR_FMT_IXC00000000, HAS_ERROR_FLAG | HAS_ESCAPES_FLAG },
     [FORMAT_WITH_SPEC_FLOAT] = { true, INSTR_FMT_IXC00000000, HAS_EXIT_FLAG | HAS_ERROR_FLAG | HAS_ESCAPES_FLAG },
+    [FORMAT_WITH_SPEC_LONG] = { true, INSTR_FMT_IXC00000000, HAS_EXIT_FLAG | HAS_ERROR_FLAG | HAS_ESCAPES_FLAG },
+    [FORMAT_WITH_SPEC_STR] = { true, INSTR_FMT_IXC00000000, HAS_EXIT_FLAG | HAS_ERROR_FLAG | HAS_ESCAPES_FLAG },
     [FOR_ITER] = { true, INSTR_FMT_IBC, HAS_ARG_FLAG | HAS_JUMP_FLAG | HAS_ERROR_FLAG | HAS_ERROR_NO_POP_FLAG | HAS_ESCAPES_FLAG | HAS_UNPREDICTABLE_JUMP_FLAG | HAS_RECORDS_VALUE_FLAG },
     [FOR_ITER_GEN] = { true, INSTR_FMT_IBC, HAS_ARG_FLAG | HAS_DEOPT_FLAG | HAS_EXIT_FLAG | HAS_SYNC_SP_FLAG | HAS_NEEDS_GUARD_IP_FLAG | HAS_RECORDS_VALUE_FLAG },
     [FOR_ITER_LIST] = { true, INSTR_FMT_IBC, HAS_ARG_FLAG | HAS_JUMP_FLAG | HAS_DEOPT_FLAG | HAS_EXIT_FLAG | HAS_ESCAPES_FLAG | HAS_UNPREDICTABLE_JUMP_FLAG },
@@ -1449,6 +1459,8 @@ _PyOpcode_macro_expansion[256] = {
     [FORMAT_SIMPLE] = { .nuops = 1, .uops = { { _FORMAT_SIMPLE, OPARG_SIMPLE, 0 } } },
     [FORMAT_WITH_SPEC] = { .nuops = 1, .uops = { { _FORMAT_WITH_SPEC, OPARG_SIMPLE, 8 } } },
     [FORMAT_WITH_SPEC_FLOAT] = { .nuops = 2, .uops = { { _GUARD_FORMAT_FLOAT, 4, 1 }, { _FORMAT_FLOAT_SPEC, 4, 5 } } },
+    [FORMAT_WITH_SPEC_LONG] = { .nuops = 2, .uops = { { _GUARD_FORMAT_LONG, 4, 1 }, { _FORMAT_LONG_SPEC, 4, 5 } } },
+    [FORMAT_WITH_SPEC_STR] = { .nuops = 2, .uops = { { _GUARD_FORMAT_STR, 4, 1 }, { _FORMAT_STR_SPEC, 4, 5 } } },
     [FOR_ITER] = { .nuops = 2, .uops = { { _RECORD_NOS_TYPE, OPARG_SIMPLE, 0 }, { _FOR_ITER, OPARG_REPLACED, 0 } } },
     [FOR_ITER_GEN] = { .nuops = 4, .uops = { { _RECORD_NOS_GEN_FUNC, OPARG_SIMPLE, 0 }, { _CHECK_PEP_523, OPARG_SIMPLE, 1 }, { _FOR_ITER_GEN_FRAME, OPARG_SIMPLE, 1 }, { _PUSH_FRAME, OPARG_SIMPLE, 1 } } },
     [FOR_ITER_LIST] = { .nuops = 3, .uops = { { _ITER_CHECK_LIST, OPARG_SIMPLE, 1 }, { _ITER_JUMP_LIST, OPARG_REPLACED, 1 }, { _ITER_NEXT_LIST, OPARG_REPLACED, 1 } } },
@@ -1656,6 +1668,8 @@ const char *_PyOpcode_OpName[269] = {
     [FORMAT_SIMPLE] = "FORMAT_SIMPLE",
     [FORMAT_WITH_SPEC] = "FORMAT_WITH_SPEC",
     [FORMAT_WITH_SPEC_FLOAT] = "FORMAT_WITH_SPEC_FLOAT",
+    [FORMAT_WITH_SPEC_LONG] = "FORMAT_WITH_SPEC_LONG",
+    [FORMAT_WITH_SPEC_STR] = "FORMAT_WITH_SPEC_STR",
     [FOR_ITER] = "FOR_ITER",
     [FOR_ITER_GEN] = "FOR_ITER_GEN",
     [FOR_ITER_LIST] = "FOR_ITER_LIST",
@@ -1862,8 +1876,6 @@ const uint8_t _PyOpcode_Deopt[256] = {
     [125] = 125,
     [126] = 126,
     [127] = 127,
-    [220] = 220,
-    [221] = 221,
     [222] = 222,
     [223] = 223,
     [224] = 224,
@@ -1959,6 +1971,8 @@ const uint8_t _PyOpcode_Deopt[256] = {
     [FORMAT_SIMPLE] = FORMAT_SIMPLE,
     [FORMAT_WITH_SPEC] = FORMAT_WITH_SPEC,
     [FORMAT_WITH_SPEC_FLOAT] = FORMAT_WITH_SPEC,
+    [FORMAT_WITH_SPEC_LONG] = FORMAT_WITH_SPEC,
+    [FORMAT_WITH_SPEC_STR] = FORMAT_WITH_SPEC,
     [FOR_ITER] = FOR_ITER,
     [FOR_ITER_GEN] = FOR_ITER,
     [FOR_ITER_LIST] = FOR_ITER,
@@ -2123,8 +2137,6 @@ const uint8_t _PyOpcode_Deopt[256] = {
     case 125: \
     case 126: \
     case 127: \
-    case 220: \
-    case 221: \
     case 222: \
     case 223: \
     case 224: \

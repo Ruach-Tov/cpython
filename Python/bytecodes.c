@@ -5876,7 +5876,39 @@ dummy_func(
         }
 
         inst(FORMAT_WITH_SPEC, (value, fmt_spec -- res)) {
-            PyObject *res_o = PyObject_Format(PyStackRef_AsPyObjectBorrow(value), PyStackRef_AsPyObjectBorrow(fmt_spec));
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+            PyObject *res_o;
+            /* RUACH-TOV stage-2 (static specialization): exact-float with
+               a unicode spec skips PyObject_Format's special-method
+               dispatch and calls the float formatter directly — the
+               G5-measured dispatch gap. Subclasses (non-exact) and
+               non-str specs fall through to the generic path.
+               Kill-switch for within-binary A/B (house method, cf.
+               PYTHON_UOPS/PYTHON_JIT): PYTHON_FASTFORMAT=0 disables. */
+            static int _fastformat_enabled = -1;
+            if (_fastformat_enabled < 0) {
+                const char *e = getenv("PYTHON_FASTFORMAT");
+                _fastformat_enabled = (e == NULL || e[0] != '0');
+            }
+            if (_fastformat_enabled
+                && PyFloat_CheckExact(value_o) && PyUnicode_CheckExact(spec_o)
+                && PyUnicode_GET_LENGTH(spec_o) > 0) {
+                _PyUnicodeWriter writer;
+                _PyUnicodeWriter_Init(&writer);
+                if (_PyFloat_FormatAdvancedWriter(
+                        &writer, value_o, spec_o, 0,
+                        PyUnicode_GET_LENGTH(spec_o)) == -1) {
+                    _PyUnicodeWriter_Dealloc(&writer);
+                    res_o = NULL;
+                }
+                else {
+                    res_o = _PyUnicodeWriter_Finish(&writer);
+                }
+            }
+            else {
+                res_o = PyObject_Format(value_o, spec_o);
+            }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
             res = PyStackRef_FromPyObjectSteal(res_o);

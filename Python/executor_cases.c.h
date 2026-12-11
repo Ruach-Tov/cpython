@@ -20882,14 +20882,60 @@
             _PyStackRef _stack_item_1 = _tos_cache1;
             fmt_spec = _stack_item_1;
             value = _stack_item_0;
-            stack_pointer[0] = value;
-            stack_pointer[1] = fmt_spec;
-            stack_pointer += 2;
-            ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
-            _PyFrame_SetStackPointer(frame, stack_pointer);
-            _PyFrame_StackPointerValidate(frame);
-            PyObject *res_o = PyObject_Format(PyStackRef_AsPyObjectBorrow(value), PyStackRef_AsPyObjectBorrow(fmt_spec));
-            _PyFrame_StackPointerInvalidate(frame);
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
+            PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+            PyObject *res_o;
+            static int _fastformat_enabled = -1;
+            if (_fastformat_enabled < 0) {
+                stack_pointer[0] = value;
+                stack_pointer[1] = fmt_spec;
+                stack_pointer += 2;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                const char *e = getenv("PYTHON_FASTFORMAT");
+                _PyFrame_StackPointerInvalidate(frame);
+                _fastformat_enabled = (e == NULL || e[0] != '0');
+                stack_pointer += -2;
+            }
+            if (_fastformat_enabled
+                && PyFloat_CheckExact(value_o) && PyUnicode_CheckExact(spec_o)
+                && PyUnicode_GET_LENGTH(spec_o) > 0) {
+                _PyUnicodeWriter writer;
+                stack_pointer[0] = value;
+                stack_pointer[1] = fmt_spec;
+                stack_pointer += 2;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                _PyUnicodeWriter_Init(&writer);
+                _PyFrame_StackPointerInvalidate(frame);
+                if (_PyFloat_FormatAdvancedWriter(
+                        &writer, value_o, spec_o, 0,
+                        PyUnicode_GET_LENGTH(spec_o)) == -1) {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    _PyUnicodeWriter_Dealloc(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                    res_o = NULL;
+                }
+                else {
+                    assert(stack_pointer == _PyFrame_GetStackPointer(frame));
+                    _PyFrame_StackPointerValidate(frame);
+                    res_o = _PyUnicodeWriter_Finish(&writer);
+                    _PyFrame_StackPointerInvalidate(frame);
+                }
+            }
+            else {
+                stack_pointer[0] = value;
+                stack_pointer[1] = fmt_spec;
+                stack_pointer += 2;
+                ASSERT_WITHIN_STACK_BOUNDS(__FILE__, __LINE__);
+                _PyFrame_SetStackPointer(frame, stack_pointer);
+                _PyFrame_StackPointerValidate(frame);
+                res_o = PyObject_Format(value_o, spec_o);
+                _PyFrame_StackPointerInvalidate(frame);
+            }
             assert(stack_pointer == _PyFrame_GetStackPointer(frame));
             _PyFrame_StackPointerValidate(frame);
             _PyStackRef tmp = fmt_spec;

@@ -5,6 +5,7 @@
 #include "Python.h"
 #include "pycore_fileutils.h"     // _Py_GetLocaleconvNumeric()
 #include "pycore_long.h"          // _PyLong_FormatWriter()
+#include "pycore_floatobject.h"   // _PyFloat_FormatAdvancedWriter() PyAPI_FUNC decl (RUACH-TOV: definition must see the exported declaration or it compiles hidden)
 #include "pycore_unicodeobject.h" // PyUnicode_MAX_CHAR_VALUE()
 #include <locale.h>
 

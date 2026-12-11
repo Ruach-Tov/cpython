@@ -26,7 +26,9 @@ extern void _PyFloat_DebugMallocStats(FILE* out);
 
 /* Format the object based on the format_spec, as defined in PEP 3101
    (Advanced String Formatting). */
-extern int _PyFloat_FormatAdvancedWriter(
+// Exported for _testinternalcapi (which instantiates the interpreter
+// cases incl. FORMAT_WITH_SPEC's float fast path — RUACH-TOV stage-2).
+PyAPI_FUNC(int) _PyFloat_FormatAdvancedWriter(
     _PyUnicodeWriter *writer,
     PyObject *obj,
     PyObject *format_spec,

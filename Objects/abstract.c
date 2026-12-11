@@ -871,6 +871,9 @@ PyObject_Format(PyObject *obj, PyObject *format_spec)
         if (PyLong_CheckExact(obj)) {
             return PyObject_Str(obj);
         }
+        if (PyFloat_CheckExact(obj)) {
+            return PyObject_Str(obj);
+        }
     }
 
     /* If no format_spec is provided, use an empty string */

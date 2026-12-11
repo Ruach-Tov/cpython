@@ -1931,6 +1931,53 @@ _PyFloat_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     }
 }
 
+/* RUACH-TOV stage-4b: parse-once support for the FORMAT_WITH_SPEC_FLOAT
+   specialization. The parsed InternalFormatSpec is heap-cached at the
+   call site (opaque pointer; the struct stays file-local). */
+
+int
+_PyFloat_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
+                         void **parsed_out)
+{
+    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
+    if (fmt == NULL) {
+        PyErr_NoMemory();
+        return -1;
+    }
+    if (!parse_internal_render_format_spec(
+            obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
+            fmt, '\0', '>')) {
+        PyMem_Free(fmt);
+        return -1;
+    }
+    /* Only cache spec types the float renderer handles without object
+       conversion (see _PyFloat_FormatAdvancedWriter's switch). */
+    switch (fmt->type) {
+    case '\0': case 'e': case 'E': case 'f': case 'F':
+    case 'g': case 'G': case 'n': case '%':
+        break;
+    default:
+        PyMem_Free(fmt);
+        return 1;   /* unsupported for caching; caller falls back */
+    }
+    *parsed_out = fmt;
+    return 0;
+}
+
+void
+_PyFloat_FreeParsedSpec(void *parsed)
+{
+    PyMem_Free(parsed);
+}
+
+int
+_PyFloat_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
+                              void *parsed)
+{
+    return format_float_internal(obj, (InternalFormatSpec *)parsed, writer);
+}
+
+
 int
 _PyComplex_FormatAdvancedWriter(_PyUnicodeWriter *writer,
                                 PyObject *obj,

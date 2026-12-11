@@ -5,6 +5,7 @@
 #include "pycore_bytesobject.h"   // _PyBytes_Concat
 #include "pycore_call.h"          // _Py_METH_CALL_FLAGS
 #include "pycore_code.h"
+#include "pycore_floatobject.h"   // _PyFloat_ParseFormatSpec (stage-4b)
 #include "pycore_critical_section.h"
 #include "pycore_descrobject.h"   // _PyMethodWrapper_Type
 #include "pycore_dict.h"          // DICT_KEYS_UNICODE
@@ -2467,6 +2468,38 @@ _Py_Specialize_BinaryOp(_PyStackRef lhs_st, _PyStackRef rhs_st, _Py_CODEUNIT *in
     unspecialize(instr);
     return;
 }
+
+void
+_Py_Specialize_FormatWithSpec(_PyStackRef value_st, _PyStackRef spec_st,
+                              _Py_CODEUNIT *instr)
+{
+    PyObject *value = PyStackRef_AsPyObjectBorrow(value_st);
+    PyObject *spec = PyStackRef_AsPyObjectBorrow(spec_st);
+    assert(ENABLE_SPECIALIZATION_FT);
+    if (PyFloat_CheckExact(value) && PyUnicode_CheckExact(spec)
+        && PyUnicode_GET_LENGTH(spec) > 0) {
+        /* stage-4b: parse the spec ONCE here; cache the parsed struct
+           and the spec object identity in the inline cache. */
+        void *parsed = NULL;
+        int rc = _PyFloat_ParseFormatSpec(value, spec, &parsed);
+        if (rc == 0) {
+            _PyFormatCache *cache = (_PyFormatCache *)(instr + 1);
+            write_ptr(cache->parsed_spec, parsed);
+            write_ptr(cache->spec_str, spec);
+            /* NOTE (prototype): parsed is owned by the cache and
+               currently reclaimed only on respecialization, not on
+               code-object teardown — lifecycle hook needed before any
+               upstream motion. */
+            specialize(instr, FORMAT_WITH_SPEC_FLOAT);
+            return;
+        }
+        if (rc < 0) {
+            PyErr_Clear();
+        }
+    }
+    unspecialize(instr);
+}
+
 
 
 #ifdef Py_STATS

@@ -5875,44 +5875,63 @@ dummy_func(
             }
         }
 
-        inst(FORMAT_WITH_SPEC, (value, fmt_spec -- res)) {
+        family(FORMAT_WITH_SPEC, INLINE_CACHE_ENTRIES_FORMAT_WITH_SPEC) = {
+            FORMAT_WITH_SPEC_FLOAT,
+        };
+
+        specializing op(_SPECIALIZE_FORMAT_WITH_SPEC, (counter/1, value, fmt_spec -- value, fmt_spec)) {
+            #if ENABLE_SPECIALIZATION
+            if (ADAPTIVE_COUNTER_TRIGGERS(counter)) {
+                next_instr = this_instr;
+                _Py_Specialize_FormatWithSpec(value, fmt_spec, next_instr);
+                DISPATCH_SAME_OPARG();
+            }
+            OPCODE_DEFERRED_INC(FORMAT_WITH_SPEC);
+            ADVANCE_ADAPTIVE_COUNTER(this_instr[1].counter);
+            #endif  /* ENABLE_SPECIALIZATION */
+        }
+
+        op(_FORMAT_WITH_SPEC, (value, fmt_spec -- res)) {
+            PyObject *res_o = PyObject_Format(PyStackRef_AsPyObjectBorrow(value), PyStackRef_AsPyObjectBorrow(fmt_spec));
+            DECREF_INPUTS();
+            ERROR_IF(res_o == NULL);
+            res = PyStackRef_FromPyObjectSteal(res_o);
+        }
+
+        macro(FORMAT_WITH_SPEC) = _SPECIALIZE_FORMAT_WITH_SPEC + unused/8 + _FORMAT_WITH_SPEC;
+
+        // Tier-2-decomposable specialization: the guard and the action are
+        // separate uops so the trace optimizer can hoist _GUARD_FORMAT_FLOAT
+        // out of hot loops (type-stable sites check once per trace).
+        op(_GUARD_FORMAT_FLOAT, (spec_str/4, value, fmt_spec -- value, fmt_spec)) {
             PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
             PyObject *spec_o = PyStackRef_AsPyObjectBorrow(fmt_spec);
+            EXIT_IF(!PyFloat_CheckExact(value_o));
+            // Identity guard: the cached parse belongs to THIS spec object.
+            // f-string specs are code-object constants (pointer-stable).
+            EXIT_IF((PyObject *)spec_str != spec_o);
+        }
+
+        op(_FORMAT_FLOAT_SPEC, (parsed_spec/4, value, fmt_spec -- res)) {
+            PyObject *value_o = PyStackRef_AsPyObjectBorrow(value);
             PyObject *res_o;
-            /* RUACH-TOV stage-2 (static specialization): exact-float with
-               a unicode spec skips PyObject_Format's special-method
-               dispatch and calls the float formatter directly — the
-               G5-measured dispatch gap. Subclasses (non-exact) and
-               non-str specs fall through to the generic path.
-               Kill-switch for within-binary A/B (house method, cf.
-               PYTHON_UOPS/PYTHON_JIT): PYTHON_FASTFORMAT=0 disables. */
-            static int _fastformat_enabled = -1;
-            if (_fastformat_enabled < 0) {
-                const char *e = getenv("PYTHON_FASTFORMAT");
-                _fastformat_enabled = (e == NULL || e[0] != '0');
-            }
-            if (_fastformat_enabled
-                && PyFloat_CheckExact(value_o) && PyUnicode_CheckExact(spec_o)
-                && PyUnicode_GET_LENGTH(spec_o) > 0) {
-                _PyUnicodeWriter writer;
-                _PyUnicodeWriter_Init(&writer);
-                if (_PyFloat_FormatAdvancedWriter(
-                        &writer, value_o, spec_o, 0,
-                        PyUnicode_GET_LENGTH(spec_o)) == -1) {
-                    _PyUnicodeWriter_Dealloc(&writer);
-                    res_o = NULL;
-                }
-                else {
-                    res_o = _PyUnicodeWriter_Finish(&writer);
-                }
+            _PyUnicodeWriter writer;
+            _PyUnicodeWriter_Init(&writer);
+            if (_PyFloat_FormatWithParsedSpec(
+                    &writer, value_o, (void *)parsed_spec) == -1) {
+                _PyUnicodeWriter_Dealloc(&writer);
+                res_o = NULL;
             }
             else {
-                res_o = PyObject_Format(value_o, spec_o);
+                res_o = _PyUnicodeWriter_Finish(&writer);
             }
             DECREF_INPUTS();
             ERROR_IF(res_o == NULL);
             res = PyStackRef_FromPyObjectSteal(res_o);
         }
+
+        macro(FORMAT_WITH_SPEC_FLOAT) =
+            unused/1 + _GUARD_FORMAT_FLOAT + _FORMAT_FLOAT_SPEC;
 
         pure replicate(1:4) inst(COPY, (bottom, unused[oparg-1] -- bottom, unused[oparg-1], top)) {
             top = PyStackRef_DUP(bottom);

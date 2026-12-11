@@ -127,6 +127,16 @@ typedef struct {
 } _PyCallCache;
 
 #define INLINE_CACHE_ENTRIES_CALL CACHE_ENTRIES(_PyCallCache)
+
+typedef struct {
+    _Py_BackoffCounter counter;
+    uint16_t spec_str[4];      // borrowed PyObject* identity guard
+                               // (consumed by _GUARD_FORMAT_FLOAT)
+    uint16_t parsed_spec[4];   // _PyFloat_ParseFormatSpec result (owned,
+                               // consumed by _FORMAT_FLOAT_SPEC)
+} _PyFormatCache;
+
+#define INLINE_CACHE_ENTRIES_FORMAT_WITH_SPEC CACHE_ENTRIES(_PyFormatCache)
 #define INLINE_CACHE_ENTRIES_CALL_KW CACHE_ENTRIES(_PyCallCache)
 
 typedef struct {
@@ -319,6 +329,8 @@ PyAPI_FUNC(void) _Py_Specialize_CallKw(_PyStackRef callable, _Py_CODEUNIT *instr
                                   int nargs);
 PyAPI_FUNC(void) _Py_Specialize_BinaryOp(_PyStackRef lhs, _PyStackRef rhs, _Py_CODEUNIT *instr,
                                     int oparg, _PyStackRef *locals);
+PyAPI_FUNC(void) _Py_Specialize_FormatWithSpec(_PyStackRef value_st,
+    _PyStackRef spec_st, _Py_CODEUNIT *instr);
 PyAPI_FUNC(void) _Py_Specialize_CompareOp(_PyStackRef lhs, _PyStackRef rhs,
                                      _Py_CODEUNIT *instr, int oparg);
 PyAPI_FUNC(void) _Py_Specialize_UnpackSequence(_PyStackRef seq, _Py_CODEUNIT *instr,

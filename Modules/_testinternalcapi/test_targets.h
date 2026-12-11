@@ -174,6 +174,7 @@ static void *opcode_targets_table[256] = {
     &&TARGET_COMPARE_OP_STR,
     &&TARGET_CONTAINS_OP_DICT,
     &&TARGET_CONTAINS_OP_SET,
+    &&TARGET_FORMAT_WITH_SPEC_FLOAT,
     &&TARGET_FOR_ITER_GEN,
     &&TARGET_FOR_ITER_LIST,
     &&TARGET_FOR_ITER_RANGE,
@@ -219,7 +220,6 @@ static void *opcode_targets_table[256] = {
     &&TARGET_UNPACK_SEQUENCE_LIST,
     &&TARGET_UNPACK_SEQUENCE_TUPLE,
     &&TARGET_UNPACK_SEQUENCE_TWO_TUPLE,
-    &&_unknown_opcode,
     &&_unknown_opcode,
     &&_unknown_opcode,
     &&_unknown_opcode,
@@ -478,7 +478,7 @@ static void *opcode_tracing_targets_table[256] = {
     &&TARGET_TRACE_RECORD,
     &&TARGET_TRACE_RECORD,
     &&TARGET_TRACE_RECORD,
-    &&_unknown_opcode,
+    &&TARGET_TRACE_RECORD,
     &&_unknown_opcode,
     &&_unknown_opcode,
     &&_unknown_opcode,
@@ -614,6 +614,7 @@ static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_EXIT_INIT_CHECK(TAIL_CALL_PARAMS
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_EXTENDED_ARG(TAIL_CALL_PARAMS);
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FORMAT_SIMPLE(TAIL_CALL_PARAMS);
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FORMAT_WITH_SPEC(TAIL_CALL_PARAMS);
+static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FORMAT_WITH_SPEC_FLOAT(TAIL_CALL_PARAMS);
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FOR_ITER(TAIL_CALL_PARAMS);
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FOR_ITER_GEN(TAIL_CALL_PARAMS);
 static PyObject *Py_PRESERVE_NONE_CC _TAIL_CALL_FOR_ITER_LIST(TAIL_CALL_PARAMS);
@@ -857,6 +858,7 @@ static py_tail_call_funcptr instruction_funcptr_handler_table[256] = {
     [EXTENDED_ARG] = _TAIL_CALL_EXTENDED_ARG,
     [FORMAT_SIMPLE] = _TAIL_CALL_FORMAT_SIMPLE,
     [FORMAT_WITH_SPEC] = _TAIL_CALL_FORMAT_WITH_SPEC,
+    [FORMAT_WITH_SPEC_FLOAT] = _TAIL_CALL_FORMAT_WITH_SPEC_FLOAT,
     [FOR_ITER] = _TAIL_CALL_FOR_ITER,
     [FOR_ITER_GEN] = _TAIL_CALL_FOR_ITER_GEN,
     [FOR_ITER_LIST] = _TAIL_CALL_FOR_ITER_LIST,
@@ -1016,7 +1018,6 @@ static py_tail_call_funcptr instruction_funcptr_handler_table[256] = {
     [125] = _TAIL_CALL_UNKNOWN_OPCODE,
     [126] = _TAIL_CALL_UNKNOWN_OPCODE,
     [127] = _TAIL_CALL_UNKNOWN_OPCODE,
-    [219] = _TAIL_CALL_UNKNOWN_OPCODE,
     [220] = _TAIL_CALL_UNKNOWN_OPCODE,
     [221] = _TAIL_CALL_UNKNOWN_OPCODE,
     [222] = _TAIL_CALL_UNKNOWN_OPCODE,
@@ -1115,6 +1116,7 @@ static py_tail_call_funcptr instruction_funcptr_tracing_table[256] = {
     [EXTENDED_ARG] = _TAIL_CALL_TRACE_RECORD,
     [FORMAT_SIMPLE] = _TAIL_CALL_TRACE_RECORD,
     [FORMAT_WITH_SPEC] = _TAIL_CALL_TRACE_RECORD,
+    [FORMAT_WITH_SPEC_FLOAT] = _TAIL_CALL_TRACE_RECORD,
     [FOR_ITER] = _TAIL_CALL_TRACE_RECORD,
     [FOR_ITER_GEN] = _TAIL_CALL_TRACE_RECORD,
     [FOR_ITER_LIST] = _TAIL_CALL_TRACE_RECORD,
@@ -1274,7 +1276,6 @@ static py_tail_call_funcptr instruction_funcptr_tracing_table[256] = {
     [125] = _TAIL_CALL_UNKNOWN_OPCODE,
     [126] = _TAIL_CALL_UNKNOWN_OPCODE,
     [127] = _TAIL_CALL_UNKNOWN_OPCODE,
-    [219] = _TAIL_CALL_UNKNOWN_OPCODE,
     [220] = _TAIL_CALL_UNKNOWN_OPCODE,
     [221] = _TAIL_CALL_UNKNOWN_OPCODE,
     [222] = _TAIL_CALL_UNKNOWN_OPCODE,

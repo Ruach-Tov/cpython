@@ -5,6 +5,7 @@
 #include "Python.h"
 #include "pycore_fileutils.h"     // _Py_GetLocaleconvNumeric()
 #include "pycore_long.h"          // _PyLong_FormatWriter()
+#include "pycore_object.h"        // _PyObject_Init (stage-4e)
 #include "pycore_floatobject.h"   // _PyFloat_FormatAdvancedWriter() PyAPI_FUNC decl (RUACH-TOV: definition must see the exported declaration or it compiles hidden)
 #include "pycore_unicodeobject.h" // PyUnicode_MAX_CHAR_VALUE()
 #include <locale.h>
@@ -1931,115 +1932,135 @@ _PyFloat_FormatAdvancedWriter(_PyUnicodeWriter *writer,
     }
 }
 
-/* RUACH-TOV stage-4b: parse-once support for the FORMAT_WITH_SPEC_FLOAT
-   specialization. The parsed InternalFormatSpec is heap-cached at the
-   call site (opaque pointer; the struct stays file-local). */
+/* ── RUACH-TOV stage-4e: refcounted parsed format specs ──────────────
+   Production lifecycle: the parsed InternalFormatSpec lives inside a
+   minimal opaque PyObject (_PyParsedFormatSpec). Inline caches hold a
+   STRONG reference; reclamation is ordinary Py_DECREF — code-object
+   teardown, respecialization, and (future) executor capture all
+   compose through the standard refcount machinery, including
+   free-threaded builds. The struct layout stays file-local. */
 
-int
-_PyFloat_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
-                         void **parsed_out)
+typedef struct {
+    PyObject_HEAD
+    InternalFormatSpec spec;
+} _PyParsedFormatSpec;
+
+static void
+parsedspec_dealloc(PyObject *self)
 {
-    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
-    if (fmt == NULL) {
+    PyObject_Free(self);
+}
+
+PyTypeObject _PyParsedFormatSpec_Type = {
+    PyVarObject_HEAD_INIT(&PyType_Type, 0)
+    .tp_name = "parsed_format_spec",
+    .tp_basicsize = sizeof(_PyParsedFormatSpec),
+    .tp_dealloc = parsedspec_dealloc,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
+};
+
+static PyObject *
+parsedspec_new(void)
+{
+    _PyParsedFormatSpec *ps =
+        PyObject_Malloc(sizeof(_PyParsedFormatSpec));
+    if (ps == NULL) {
         PyErr_NoMemory();
+        return NULL;
+    }
+    _PyObject_Init((PyObject *)ps, &_PyParsedFormatSpec_Type);
+    return (PyObject *)ps;
+}
+
+/* Parse once; on success returns 0 with *parsed_out holding a NEW
+   strong reference. rc=1: spec type unsupported for caching (caller
+   uses the generic path). rc=-1: error set. */
+
+static int
+parse_spec_to_object(PyObject *obj, PyObject *format_spec,
+                     char default_type, char default_align,
+                     const char *allowed, PyObject **parsed_out)
+{
+    PyObject *ps_o = parsedspec_new();
+    if (ps_o == NULL) {
         return -1;
     }
+    _PyParsedFormatSpec *ps = (_PyParsedFormatSpec *)ps_o;
     if (!parse_internal_render_format_spec(
             obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
-            fmt, '\0', '>')) {
-        PyMem_Free(fmt);
+            &ps->spec, default_type, default_align)) {
+        Py_DECREF(ps_o);
         return -1;
     }
-    /* Only cache spec types the float renderer handles without object
-       conversion (see _PyFloat_FormatAdvancedWriter's switch). */
-    switch (fmt->type) {
-    case '\0': case 'e': case 'E': case 'f': case 'F':
-    case 'g': case 'G': case 'n': case '%':
-        break;
-    default:
-        PyMem_Free(fmt);
-        return 1;   /* unsupported for caching; caller falls back */
+    /* NB: spec.type == '\0' (float's "no presentation type") matches
+       strchr's terminator for ANY allowed-string; that is correct for
+       float (whose allowed list intentionally starts with '\0') and
+       unreachable for long/str (their parse defaults are 'd'/'s', so
+       type is never '\0' there). Make the intent explicit: */
+    /* allowed[0]==0x1A (SUB) marks "type '\0' (unspecified) is
+       permitted" — C strings cannot embed NUL, so a sentinel carries
+       that case. 0x1A can never appear in a format spec (unlike '*',
+       which is a legal FILL character), so no collision is possible. */
+    if (ps->spec.type == '\0') {
+        if (allowed[0] != 0x1A) {
+            Py_DECREF(ps_o);
+            return 1;
+        }
     }
-    *parsed_out = fmt;
+    else if (strchr(allowed, ps->spec.type) == NULL) {
+        Py_DECREF(ps_o);
+        return 1;
+    }
+    *parsed_out = ps_o;
     return 0;
 }
 
-void
-_PyFloat_FreeParsedSpec(void *parsed)
-{
-    PyMem_Free(parsed);
-}
-
 int
-_PyFloat_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
-                              void *parsed)
+_PyFloat_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
+                         PyObject **parsed_out)
 {
-    return format_float_internal(obj, (InternalFormatSpec *)parsed, writer);
+    return parse_spec_to_object(obj, format_spec, '\0', '>',
+                                "\x1a" "eEfFgGn%", parsed_out);
 }
 
 int
 _PyLong_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
-                        void **parsed_out)
+                        PyObject **parsed_out)
 {
-    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
-    if (fmt == NULL) {
-        PyErr_NoMemory();
-        return -1;
-    }
-    if (!parse_internal_render_format_spec(
-            obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
-            fmt, 'd', '>')) {
-        PyMem_Free(fmt);
-        return -1;
-    }
-    /* int-native presentation types only; float-converting types
-       (e/E/f/F/g/G/%) and unknown types fall back to the generic path. */
-    switch (fmt->type) {
-    case 'b': case 'c': case 'd': case 'o': case 'x': case 'X': case 'n':
-        break;
-    default:
-        PyMem_Free(fmt);
-        return 1;
-    }
-    *parsed_out = fmt;
-    return 0;
-}
-
-int
-_PyLong_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
-                             void *parsed)
-{
-    return format_long_internal(obj, (InternalFormatSpec *)parsed, writer);
+    return parse_spec_to_object(obj, format_spec, 'd', '>',
+                                "bcdoxXn", parsed_out);
 }
 
 int
 _PyUnicodeStr_ParseFormatSpec(PyObject *obj, PyObject *format_spec,
-                              void **parsed_out)
+                              PyObject **parsed_out)
 {
-    InternalFormatSpec *fmt = PyMem_Malloc(sizeof(InternalFormatSpec));
-    if (fmt == NULL) {
-        PyErr_NoMemory();
-        return -1;
-    }
-    if (!parse_internal_render_format_spec(
-            obj, format_spec, 0, PyUnicode_GET_LENGTH(format_spec),
-            fmt, 's', '<')) {
-        PyMem_Free(fmt);
-        return -1;
-    }
-    if (fmt->type != 's') {
-        PyMem_Free(fmt);
-        return 1;
-    }
-    *parsed_out = fmt;
-    return 0;
+    return parse_spec_to_object(obj, format_spec, 's', '<',
+                                "s", parsed_out);
+}
+
+int
+_PyFloat_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
+                              PyObject *parsed)
+{
+    return format_float_internal(
+        obj, &((_PyParsedFormatSpec *)parsed)->spec, writer);
+}
+
+int
+_PyLong_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
+                             PyObject *parsed)
+{
+    return format_long_internal(
+        obj, &((_PyParsedFormatSpec *)parsed)->spec, writer);
 }
 
 int
 _PyUnicodeStr_FormatWithParsedSpec(_PyUnicodeWriter *writer, PyObject *obj,
-                                   void *parsed)
+                                   PyObject *parsed)
 {
-    return format_string_internal(obj, (InternalFormatSpec *)parsed, writer);
+    return format_string_internal(
+        obj, &((_PyParsedFormatSpec *)parsed)->spec, writer);
 }
 
 

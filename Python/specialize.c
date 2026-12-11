@@ -2483,7 +2483,7 @@ _Py_Specialize_FormatWithSpec(_PyStackRef value_st, _PyStackRef spec_st,
            NOTE (prototype): parsed is reclaimed only on
            respecialization — code-object teardown hook needed before
            upstream motion. */
-        void *parsed = NULL;
+        PyObject *parsed = NULL;
         int rc = 1;
         uint8_t opcode = 0;
         if (PyFloat_CheckExact(value)) {
@@ -2500,6 +2500,15 @@ _Py_Specialize_FormatWithSpec(_PyStackRef value_st, _PyStackRef spec_st,
         }
         if (rc == 0) {
             _PyFormatCache *cache = (_PyFormatCache *)(instr + 1);
+            /* Respecialization: if this site already holds a parsed
+               spec (opcode currently one of our family), free it
+               before overwriting — otherwise it leaks. */
+            uint8_t cur = instr->op.code;
+            if (cur == FORMAT_WITH_SPEC_FLOAT || cur == FORMAT_WITH_SPEC_LONG
+                || cur == FORMAT_WITH_SPEC_STR) {
+                PyObject *old_parsed = read_obj(cache->parsed_spec);
+                Py_XDECREF(old_parsed);
+            }
             write_ptr(cache->spec_str, spec);
             write_ptr(cache->parsed_spec, parsed);
             specialize(instr, opcode);

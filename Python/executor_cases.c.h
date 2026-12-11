@@ -21073,7 +21073,7 @@
             _PyUnicodeWriter_Init(&writer);
             _PyFrame_StackPointerInvalidate(frame);
             if (_PyFloat_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
                 _PyUnicodeWriter_Dealloc(&writer);
@@ -21269,7 +21269,7 @@
             _PyUnicodeWriter_Init(&writer);
             _PyFrame_StackPointerInvalidate(frame);
             if (_PyLong_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
                 _PyUnicodeWriter_Dealloc(&writer);
@@ -21465,7 +21465,7 @@
             _PyUnicodeWriter_Init(&writer);
             _PyFrame_StackPointerInvalidate(frame);
             if (_PyUnicodeStr_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 assert(stack_pointer == _PyFrame_GetStackPointer(frame));
                 _PyFrame_StackPointerValidate(frame);
                 _PyUnicodeWriter_Dealloc(&writer);

@@ -1,5 +1,5 @@
 # See: man pkg-config
-prefix=/mnt/data/shared/fstring-uop/py-stage4c
+prefix=/mnt/data/shared/fstring-uop/py-stage4e
 exec_prefix=${prefix}
 libdir=${exec_prefix}/lib
 includedir=${prefix}/include

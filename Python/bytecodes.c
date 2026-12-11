@@ -5920,7 +5920,7 @@ dummy_func(
             _PyUnicodeWriter writer;
             _PyUnicodeWriter_Init(&writer);
             if (_PyFloat_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 _PyUnicodeWriter_Dealloc(&writer);
                 res_o = NULL;
             }
@@ -5948,7 +5948,7 @@ dummy_func(
             _PyUnicodeWriter writer;
             _PyUnicodeWriter_Init(&writer);
             if (_PyLong_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 _PyUnicodeWriter_Dealloc(&writer);
                 res_o = NULL;
             }
@@ -5976,7 +5976,7 @@ dummy_func(
             _PyUnicodeWriter writer;
             _PyUnicodeWriter_Init(&writer);
             if (_PyUnicodeStr_FormatWithParsedSpec(
-                    &writer, value_o, (void *)parsed_spec) == -1) {
+                    &writer, value_o, parsed_spec) == -1) {
                 _PyUnicodeWriter_Dealloc(&writer);
                 res_o = NULL;
             }

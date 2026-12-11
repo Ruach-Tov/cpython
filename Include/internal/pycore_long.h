@@ -131,9 +131,9 @@ extern int _PyLong_FormatAdvancedWriter(
 
 /* RUACH-TOV stage-4c: parse-once seam (opaque; cf. pycore_floatobject.h). */
 PyAPI_FUNC(int) _PyLong_ParseFormatSpec(PyObject *obj,
-    PyObject *format_spec, void **parsed_out);
+    PyObject *format_spec, PyObject **parsed_out);  // strong ref out
 PyAPI_FUNC(int) _PyLong_FormatWithParsedSpec(_PyUnicodeWriter *writer,
-    PyObject *obj, void *parsed);
+    PyObject *obj, PyObject *parsed);
 
 extern int _PyLong_FormatWriter(
     _PyUnicodeWriter *writer,

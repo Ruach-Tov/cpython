@@ -1,7 +1,8 @@
 #include "Python.h"
 #include "opcode.h"
 
-#include "pycore_code.h"          // _PyCodeConstructor
+#include "pycore_code.h"
+#include "pycore_floatobject.h"   // _PyFloat_FreeParsedSpec (stage-4d)          // _PyCodeConstructor
 #include "pycore_function.h"      // _PyFunction_ClearCodeByVersion()
 #include "pycore_hashtable.h"     // _Py_hashtable_t
 #include "pycore_index_pool.h"    // _PyIndexPool_Fini()
@@ -2428,6 +2429,25 @@ code_dealloc(PyObject *self)
         clear_executors(co);
     }
 #endif
+
+    /* RUACH-TOV stage-4d: reclaim parse-once format-spec caches.
+       Walk the adaptive bytecode; sites specialized to
+       FORMAT_WITH_SPEC_{FLOAT,LONG,STR} own a heap InternalFormatSpec
+       (opaque) in their inline cache. */
+    {
+        _Py_CODEUNIT *instr = _PyCode_CODE(co);
+        _Py_CODEUNIT *end_unit = instr + Py_SIZE(co);
+        while (instr < end_unit) {
+            int op = instr->op.code;
+            if (op == FORMAT_WITH_SPEC_FLOAT || op == FORMAT_WITH_SPEC_LONG
+                || op == FORMAT_WITH_SPEC_STR) {
+                _PyFormatCache *cache = (_PyFormatCache *)(instr + 1);
+                PyObject *parsed = read_obj(cache->parsed_spec);
+                Py_XDECREF(parsed);
+            }
+            instr += 1 + _PyOpcode_Caches[_Py_GetBaseCodeUnit(co, (int)(instr - _PyCode_CODE(co))).op.code];
+        }
+    }
 
     Py_XDECREF(co->co_consts);
     Py_XDECREF(co->co_names);

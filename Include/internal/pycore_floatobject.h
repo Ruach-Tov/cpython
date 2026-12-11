@@ -37,10 +37,9 @@ PyAPI_FUNC(int) _PyFloat_FormatAdvancedWriter(
 
 /* RUACH-TOV stage-4b: parse-once seam (opaque parsed-spec pointers). */
 PyAPI_FUNC(int) _PyFloat_ParseFormatSpec(PyObject *obj,
-    PyObject *format_spec, void **parsed_out);
-PyAPI_FUNC(void) _PyFloat_FreeParsedSpec(void *parsed);
+    PyObject *format_spec, PyObject **parsed_out);  // strong ref out
 PyAPI_FUNC(int) _PyFloat_FormatWithParsedSpec(_PyUnicodeWriter *writer,
-    PyObject *obj, void *parsed);
+    PyObject *obj, PyObject *parsed);
 
 extern PyObject* _Py_string_to_number_with_underscores(
     const char *str, Py_ssize_t len, const char *what, PyObject *obj, void *arg,

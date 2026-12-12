@@ -36,7 +36,8 @@ Path('splitsinks.c').write_text(prefix)
 compile_unit('splitcore','splitcore')
 compile_unit('splitsinks','splitsinks')
 link('split','splitcore','splitsinks')
-link('reverse','splitsinks','splitcore')
+if '--default' not in sys.argv:
+    link('reverse','splitsinks','splitcore')
 if '--controls' in sys.argv:
     for src in ('realize','firstvec'):
         compile_unit(src,'matched'+src)

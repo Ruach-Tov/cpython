@@ -3,6 +3,13 @@ if sys.version_info[:3] != (3,12,16) or sys.platform != "linux" or not __debug__
     raise SystemExit("Use Linux CPython 3.12.16 without -O")
 if not set('avx512f avx512bw avx512vl avx512_vbmi2 bmi2 popcnt'.split())<=set(open('/proc/cpuinfo').read().split()):
     raise SystemExit('Requires AVX-512 VBMI2, VL, BW, F, BMI2 and POPCNT')
+legacy = '--v1' in sys.argv
+if legacy:
+    sys.argv.remove('--v1')
+elif not set('avx512dq avx512cd avx512ifma'.split()) <= set(open('/proc/cpuinfo').read().split()):
+    raise SystemExit('v5 also requires AVX-512 DQ, CD and IFMA')
+if len(sys.argv) != 4:
+    raise SystemExit('usage: python3 build.py [--v1] old.c parent.c branch.c')
 from ctypes import *
 from pathlib import Path
 l=CDLL('libLLVM.so.19.1')
@@ -84,6 +91,23 @@ def hybrid(k,cache):
  if k in ('lean','limit'):
   s=s.replace('if ((w->seen_escape || w->parts)', 'if (n>=1024 && w->usedm+blocks<=16384 && (w->seen_escape || w->parts)')
  return s
+
+if not legacy:
+    # Generate only the sources needed for v5. Keep historical timing
+    # binaries out of the default build and link the core first.
+    Path('lean.c').write_text(hybrid('lean', True))
+    def stage(name):
+        subprocess.run([sys.executable, name+'.py', '--source-only'], check=True)
+    for name in ('combined', 'memo', 'arraybuild', 'scalarbuild', 'nestedbuild'):
+        stage(name)
+    subprocess.run(['patch', '--batch', '--fuzz=0', '-o', 'numeric.c',
+                    'nested.c', 'numeric.patch'], check=True)
+    for name in ('decimalpowers', 'emptybuild', 'widthbuild', 'emitbuild',
+                 'utf8build', 'firstbuild'):
+        stage(name)
+    subprocess.run([sys.executable, 'splitbuild.py', '--default'], check=True)
+    print('json-simd-v5: split.so')
+    sys.exit(0)
 
 build('new312', adapt(old, baseline, False).replace('\n\n\n#define PyEncoderObject_CAST','\n\n#define PyEncoderObject_CAST',1))
 build('regpack', Path('irtrial.c').read_text())

@@ -1,5 +1,5 @@
 """Build a per-interpreter pair of immutable results for exact empty roots."""
-import sysconfig,subprocess
+import sys,sysconfig,subprocess
 from pathlib import Path
 s=Path('numeric.c').read_text()
 def replace(old,new):
@@ -57,6 +57,7 @@ replace('    .m_slots = _json_slots,','''    .m_slots = _json_slots,
     .m_traverse = empty_visit,
     .m_clear = empty_clear,''')
 Path('emptyfast.c').write_text(s)
+if '--source-only' in sys.argv: sys.exit(0)
 inc=sysconfig.get_path('include')
 subprocess.run(['gcc','-O3','-fPIC','-shared','-I'+inc,'-I'+inc+'/internal',
     '-DDEFER_FLOAT=1','-DARRAY_RUNS=1','emptyfast.c','decimal_c.c','regpack.o',

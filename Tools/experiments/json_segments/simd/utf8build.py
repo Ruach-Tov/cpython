@@ -83,4 +83,5 @@ inc=sysconfig.get_path('include')
 flags=['gcc','-O3','-fPIC','-I'+inc,'-I'+inc+'/internal','-DDEFER_FLOAT=1','-DARRAY_RUNS=1','-DVECTOR_MIN=16']
 if '--sanitize' in sys.argv:
     flags+=['-O1','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all']
-sp.run([*flags,'-shared','bytesplan.c','emit8.o','regpack.o','-o','bytesplan.so'],check=True)
+if '--source-only' not in sys.argv:
+    sp.run([*flags,'-shared','bytesplan.c','emit8.o','regpack.o','-o','bytesplan.so'],check=True)

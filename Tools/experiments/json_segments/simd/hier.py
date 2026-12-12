@@ -8,6 +8,7 @@ def build(name,level,size='hierarchy.h',trav='traverse.h'):
  i=s.index('    for(Py_ssize_t i=0;i<n;i+=64)')
  s=f'#define LEVEL {level}\n'+s[:i]+Path(trav).read_text()+s[i:]
  Path(name+'.c').write_text(s)
+ if '--source-only' in sys.argv: return
  inc=sysconfig.get_path('include')
  subprocess.run(['gcc','-O3','-shared','-fPIC','-I'+inc,'-I'+inc+'/internal',name+'.c','regpack.o','-o',name+'.so'],check=True)
 if __name__=='__main__':

@@ -19,6 +19,7 @@ s=Path('bothfast.c').read_text()
 assert s.count('"numericemit.h"')==1
 Path('realize.c').write_text(s.replace('"numericemit.h"','"emitrun.h"'))
 sp.run([*flags,'-c','emit8.c'],check=True)
+if '--source-only' in sys.argv: sys.exit(0)
 sp.run([*flags,'-shared','realize.c','emit8.o','regpack.o','-o','realize.so'],check=True)
 if '--sanitize' not in sys.argv:
     sp.run([*flags,'-shared','emitprobe.c','emit8.o','-o','emitprobe.so'],check=True)

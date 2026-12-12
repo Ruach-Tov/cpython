@@ -1,0 +1,9 @@
+case,base,writer,speedup,lo,hi
+inline,direct,k64,0.694,0.671,0.794
+inline,direct,k256,0.658,0.502,0.773
+inline,direct,k1024,0.873,0.793,1.011
+inline,k64,k256,0.856,0.714,1.036
+mixed,direct,k64,0.725,0.547,0.809
+mixed,direct,k256,0.571,0.421,0.61
+mixed,direct,k1024,0.747,0.634,0.893
+mixed,k64,k256,0.826,0.695,1.026

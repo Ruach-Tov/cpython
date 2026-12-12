@@ -1,3 +1,60 @@
+# Deferred JSON escaping
+
+This experiment builds on [the segmented writer at 886d8a79](https://github.com/Ruach-Tov/cpython/tree/886d8a795aabe4ea9e56e5fa3579eebbd5b8c268). The public API still returns a contiguous str. Large exact strings requiring escaping become instructions in a private vector of strong references. The first qualifying escape stays eager if the writer has no prior pieces. This avoids splitting the document for one large escaped string. Smaller inputs and subclasses keep the fallback. Each deferred instruction stores the exact output length including quotes. Realization emits escapes at the final Unicode width. If the previous escaped instruction used the identical immutable input, the encoder can copy its completed range within the result. There is no process-wide cache.
+
+## Timings
+
+Median ms per document from 27 observations per case and build, split across three processes on logical CPU 2. Variants were shuffled within each process. Each timed call constructs the C encoder, encodes and releases the result. Input creation and equality checks are outside timing. Measurements use GCC -O3 on Linux x86-64, glibc 2.41 and CPython 3.12.16 compatibility builds. The shim omits free-threaded locking and adapts the writer and integer paths. Native 3.16 validation remains open. These are synthetic experiments on a shared guest.
+
+| Case | Parent | New sizing with eager escapes | Fused emission without reuse | Full |
+| --- | ---: | ---: | ---: | ---: |
+| One repeated object | 20.220 | 14.110 | 7.451 | 0.441 |
+| Distinct, one newline per 4096 | 23.780 | 17.619 | 7.958 | 7.649 |
+| Distinct, one newline per 64 | 23.454 | 18.401 | 7.898 | 7.785 |
+| Nearly half newlines | 23.396 | 18.064 | 11.730 | 11.735 |
+| NUL controls | 20.196 | 14.722 | 7.999 | 7.855 |
+| Sparse with late emoji | 31.785 | 26.087 | 20.583 | 20.460 |
+| Non-BMP and CJK escaped to ASCII | 15.484 | 14.566 | 13.187 | 13.233 |
+| ASCII-only mode, sparse | 14.363 | 10.476 | 10.528 | 10.689 |
+| Isolated large escape then short strings | 1.486 | 1.511 | 1.524 | 1.489 |
+| Small escaped records | 0.790 | 0.803 | 0.760 | 0.832 |
+
+The controls include changes to the common segment representation. Their differences estimate contributions and do not isolate instruction costs. The sparse case uses 2048 separate 4096-character strings. Temporary escaped-string allocations fell from 2048 to 1, or 8394752 to 4099 payload bytes counted at the two eager allocation sites. This excludes metadata, punctuation buffers, the final object and allocator overhead. It does not measure total memory traffic or peak memory. See [samples and counts](escape_results.json).
+
+## Upper bound experiment
+
+For n input code points, the quoted length is at least n + 2. A control can expand to six characters, and ASCII-only output can use twelve for a non-BMP surrogate pair. The optional bound build uses 6n + 2 or 12n + 2 on eligible leaves after the first large escape, then shrinks once. It falls back to exact sizing for potential per-leaf overflow. This benchmark can exhaust address space earlier than exact allocation and is intentionally excluded from the default build.
+
+| Paired run in ms | Exact | Bound |
+| --- | ---: | ---: |
+| Repeated | 0.452 | 2.114 |
+| Sparse | 7.512 | 7.785 |
+| Dense | 11.654 | 13.378 |
+| ASCII-only sparse | 12.480 | 9.780 |
+| Latin-1 with backslashes | 19.371 | 9.316 |
+| Escaped CJK and non-BMP | 13.620 | 12.196 |
+
+Use within-run comparisons. Allocator history and scheduling affected absolute timings across runs. The upper bound may suit bounded output blocks where the consumer can take just the filled portion.
+
+## Reproduction
+
+Run the branch interpreter with -m test test_json for native validation. To reproduce the compatibility measurements, start in an empty directory with REPO pointing at this checkout and OLD at the CPython v3.12.16 source. Use Python 3.12.16 with matching development headers.
+
+~~~sh
+T="$REPO/Tools/experiments/json_segments"
+git -C "$REPO" show 886d8a795aabe4ea9e56e5fa3579eebbd5b8c268:Modules/_json.c > parent.c
+python3 "$T/build_compat.py" "$OLD/Modules/_json.c" parent.c "$REPO/Modules/_json.c"
+python3 "$T/build_bound.py"
+python3 "$T/count_escape.py" > counts.jsonl
+for i in 1 2 3; do
+    taskset -c 2 python3 "$T/bench_escape.py" ./new312.so ./sizing.so ./fusion.so ./final312.so > "trial$i"
+    taskset -c 2 python3 "$T/bench_escape.py" ./final312.so ./bound.so > "bound$i"
+done
+PYTHONMALLOC=debug python3 "$T/fuzz_escape.py" ./new312.so ./sizing.so ./fusion.so ./final312.so ./bound.so
+~~~
+
+The following notes describe the earlier segmented writer. Use the parent checkout for its original commands and measurements.
+
 # Segmented JSON writer experiment
 
 The patch targets the C encoder in Ruach-Tov/cpython at a6245a8e7c7e04d9b78c5f63942d9e225b63c987. It preserves the str result of json.dumps. No public Python or C API was added.

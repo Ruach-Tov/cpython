@@ -1,0 +1,14 @@
+name,values,mean_ms,sd_ms
+branch312,25,7.5378,1.2476
+cdecimal-EMPTY,12,1.5515,0.0637
+cdecimal-HUGE,12,0.7518,0.0464
+cdecimal-NESTED,12,1.6699,0.0292
+cdecimal-SIMPLE,12,1.0818,0.0849
+cdecimal,25,4.995,0.1389
+nested,25,5.1132,0.4821
+new312,25,7.0017,0.1931
+stock-EMPTY,12,1.5098,0.0185
+stock-HUGE,12,1.4849,0.089
+stock-NESTED,12,2.6001,0.1696
+stock-SIMPLE,12,1.3256,0.081
+stock,25,6.9651,0.3889

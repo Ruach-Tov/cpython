@@ -78,3 +78,48 @@ class TestSegmentedEncoding(CTest):
                 expected = pyjson.dumps(data, ensure_ascii=False)
                 self.assertEqual(self.dumps(data, ensure_ascii=False), expected)
                 self.assertEqual(prefix, char * 65536)
+
+    def test_deferred_escape_kinds(self):
+        # Exercise the second escaped leaf, replay, widening and both sides
+        # of the sizing loop's 32768-code-point boundary.
+        for length in (4095, 4096, 4097, 32767, 32768, 32769, 65537):
+            for mark in ('\x00', '\t', '\n', '\x7f', '"', '\\',
+                         'é', '猫', '🐈', '\ud800', '\udfff'):
+                text = 'x' * (length - 2) + mark + '\b'
+                for ascii_only in (True, False):
+                    with self.subTest(length=length, mark=mark, ascii=ascii_only):
+                        head = 'y' * 4096 + '"'
+                        items = [head, text, 42, text, '🐈']
+                        kw = dict(ensure_ascii=ascii_only)
+                        self.assertEqual(self.dumps(items, **kw),
+                                         pyjson.dumps(items, **kw))
+
+    def test_escape_controls_and_separators(self):
+        for code in range(128):
+            text = (chr(code) + 'A' * 15) * 256
+            for ascii_only in (False, True):
+                kw = dict(ensure_ascii=ascii_only, separators=('🐈', ':'))
+                obj = [{'x': '\n' * 4096, text: text}, text]
+                self.assertEqual(self.dumps(obj, **kw), pyjson.dumps(obj, **kw))
+
+    def test_escape_prefix_and_reentry(self):
+        first = 'a' * 70000 + '\n'
+        text = 'b' * 4096 + '\\'
+        data = [first, text, object(), text, 'x' * 5000]
+
+        def default(value):
+            return self.dumps([first, text])
+
+        self.assertEqual(self.dumps(data, default=default),
+                         pyjson.dumps(data, default=default))
+        references = sys.getrefcount(text)
+        with self.assertRaises(TypeError):
+            self.dumps(data)
+        self.assertEqual(sys.getrefcount(text), references)
+
+    def test_escape_replay_after_widening(self):
+        for mark in ('é', '猫', '🐈'):
+            text = '\n' * 4096
+            values = ['a' * 4096 + '\\', text, mark, text] + [text] * 20
+            self.assertEqual(self.dumps(values, ensure_ascii=False),
+                             pyjson.dumps(values, ensure_ascii=False))

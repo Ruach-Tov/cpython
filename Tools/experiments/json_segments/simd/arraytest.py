@@ -1,6 +1,6 @@
 from firstbench import *
 import _json
-mods=[load('./'+name+'.so') for name in ('fusedarray','checkedarray')]
+mods=[load('./'+name+'.so') for name in (sys.argv[1:] or ('fusedarray','checkedarray'))]
 class S(str):
  def __str__(self):return 'oops'
 class L(list):
@@ -46,4 +46,4 @@ for mod in mods:
  try:json.dumps(x)
  except ValueError:pass
  else:raise AssertionError('cycle')
-print(count,'output comparisons plus two cycle checks passed')
+print(count,'output comparisons and cycle checks passed')

@@ -14,5 +14,7 @@ def data(k,n):
  if k=='clean':return ['line'+str(i) for i in range(n)]
  if k=='nested':return [i if i%4 else {'x':i} for i in range(n)]
 cases=[(k,n,a) for k in 'ints ids tiny flags float prices mixed late clean nested'.split() for n in (8,128,4096) for a in (True,False)]
+confirm = '--confirm' in sys.argv
+if confirm: rng.seed(891 if "--repeat" in sys.argv else 2237)
 rng.shuffle(cases)
-for k,n,a in cases:run(k,n,data(k,n),a,p,17,650000)
+for k,n,a in cases:run(k,n,data(k,n),a,p,25 if confirm else 17,1500000 if confirm else 650000)

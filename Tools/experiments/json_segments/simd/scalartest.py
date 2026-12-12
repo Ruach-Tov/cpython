@@ -14,7 +14,7 @@ def check(x,**opts):
   got=dump(mod,x,opts)
   assert want==got,(repr(want)[:100],repr(got)[:100],opts)
   count+=1
-numbers=[i for k in [10**j for j in range(20)]+[2**j for j in [30,31,32,63,64,127,2047,2048]] for sign in (-1,1) for i in [sign*k-1,sign*k,sign*k+1]]
+numbers=[i for k in [10**j for j in range(21)]+[2**j for j in [30,31,32,63,64,127,2047,2048]] for sign in (-1,1) for i in [sign*k-1,sign*k,sign*k+1]]
 fp=[0.,-0.,1.,1e-5,1e-4,1e15,1e16,5e-324,sys.float_info.max,sys.float_info.min,math.nan,-math.nan,math.inf,-math.inf]
 for x in (numbers,fp,[None,False,True],numbers+fp):
  for sep in [', ', '', ',', ':::', 'é', '🐈']:

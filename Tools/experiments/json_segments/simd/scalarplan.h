@@ -1,8 +1,9 @@
+#include "pycore_long.h"
 // Same GIL and callback restrictions as arrayplan.h. The string opcodes
 // occupy 0..16385. Numeric tape lengths below 1024 fit in the low ten bits.
 enum {
     SP_NULL = 17000, SP_TRUE, SP_FALSE,
-    SP_INT = 18000, SP_NUMBER = 20000, SP_REPEAT = 22000
+    SP_INT = 18000, SP_WIDE = 19000, SP_NUMBER = 20000, SP_REPEAT = 22000
 };
 
 static inline int
@@ -32,7 +33,44 @@ scalar_digits(uint32_t v)
     return 9 + (v >= 1000000000);
 }
 
-// Stage noncompact integers and finite floats exactly once. Keep the
+// Precondition: the absolute value fits into 64 bits. PyLong digits
+// are unsigned magnitude, so this includes -2**63 and 2**64-1.
+static inline uint64_t
+scalar_wide(PyLongObject *x)
+{
+    Py_ssize_t n = _PyLong_DigitCount(x);
+    uint64_t mag = 0;
+    while (n) mag = (mag << PyLong_SHIFT) | x->long_value.ob_digit[--n];
+    return mag;
+}
+
+static inline int
+wide_digits(uint64_t x)
+{
+    if (x < 1000000000ULL) return scalar_digits((uint32_t)x);
+    if (x < 1000000000000000000ULL)
+        return 9 + scalar_digits((uint32_t)(x/1000000000ULL));
+    return 19 + (x >= 10000000000000000000ULL);
+}
+
+static inline void
+write_wide(Py_UCS1 *end, uint64_t mag)
+{
+    static const char pairs[] =
+        "00010203040506070809101112131415161718192021222324"
+        "25262728293031323334353637383940414243444546474849"
+        "50515253545556575859606162636465666768697071727374"
+        "75767778798081828384858687888990919293949596979899";
+    while (mag >= 100) {
+        end -= 2;
+        memcpy(end, pairs + 2*(mag%100), 2);
+        mag /= 100;
+    }
+    if (mag < 10) end[-1] = '0'+mag;
+    else memcpy(end-2,pairs+2*mag,2);
+}
+
+// Stage integers wider than 64 bits and finite floats exactly once. Keep the
 // formatting rules of this interpreter, including negative zero.
 static int
 scalar_number(PyObject *v, char **tape, size_t *used, size_t *cap)
@@ -114,6 +152,11 @@ scalar_array(PyObject *seq, PyObject *separator, int ascii, int allow_nan,
             size = scalar_digits(scalar_magnitude(x)) + (x < 0);
             ops[i] = SP_INT + size;
         }
+        else if (PyLong_CheckExact(v) && _PyLong_NumBits(v) <= 64) {
+            PyLongObject *x = (PyLongObject *)v;
+            size = wide_digits(scalar_wide(x)) + _PyLong_IsNegative(x);
+            ops[i] = SP_WIDE + size;
+        }
         else {
             size = scalar_number(v,&tape,&used,&cap);
             if (size < 0) goto done;
@@ -147,6 +190,12 @@ scalar_array(PyObject *seq, PyObject *separator, int ascii, int allow_nan,
                 pos += len;
                 cursor += len;
             }
+        }
+        else if (op >= SP_WIDE) {
+            PyLongObject *x = (PyLongObject *)v;
+            if (_PyLong_IsNegative(x)) dst[pos] = '-';
+            pos += op-SP_WIDE;
+            write_wide(dst+pos,scalar_wide(x));
         }
         else if (op >= SP_INT) {
             int32_t x = (int32_t)_PyLong_CompactValue((PyLongObject *)v);

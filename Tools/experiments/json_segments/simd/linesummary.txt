@@ -1,0 +1,17 @@
+cpu2rep1 rho64 0.294 0->42 -2.56% p10,p90 [-1.9   5.92]
+cpu7rep1 rho64 0.226 0->42 -0.58% p10,p90 [-1.76  2.41]
+cpu8rep1 rho64 -0.016 0->42 1.92% p10,p90 [-3.53  4.77]
+cpu2rep2 rho64 -0.166 0->42 -3.71% p10,p90 [-1.84  5.2 ]
+cpu7rep2 rho64 0.118 0->42 0.55% p10,p90 [-2.21  5.11]
+cpu8rep2 rho64 0.347 0->42 -0.85% p10,p90 [-2.4   4.68]
+median rho64 0.218 0->42 -1.12% p10,p90 [-1.52  1.89]
+repeat rho 0.35
+cpu2rep1 cpu2rep2 0.14
+cpu7rep1 cpu7rep2 0.311
+cpu8rep1 cpu8rep2 -0.01
+period 64.000 lines, max-spectrum p 0.0002
+period 4.414 lines, max-spectrum p 0.3411
+period 5.120 lines, max-spectrum p 0.9507
+period 10.667 lines, max-spectrum p 0.9775
+period 4.129 lines, max-spectrum p 0.9907
+two-sided rho64 p 0.0879

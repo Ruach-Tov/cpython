@@ -1,0 +1,3 @@
+VL 20 4 40 44 per CPU [-0.24 -0.83  0.29] median and 95% interval -0.24 [-2.24  3.89]
+VE 20 40 8 56 per CPU [7.57 0.19 5.12] median and 95% interval 5.12 [0.79 8.69]
+LE 0 52 44 56 per CPU [ 0.73  0.11 -0.1 ] median and 95% interval 0.11 [-3.62  3.33]

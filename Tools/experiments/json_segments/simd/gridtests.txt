@@ -1,0 +1,9 @@
+VL full rho 0.139, p 0.0127 residual rho 0.150, p 0.0101 relative rho -0.032, p 0.5459
+V rho -0.494, p 0.9727
+L rho -0.332, p 0.8987
+VE full rho 0.256, p 0.0001 residual rho 0.183, p 0.0030 relative rho -0.112, p 0.6637
+V rho 0.385, p 0.0731
+E rho 0.291, p 0.1369
+LE full rho 0.148, p 0.0094 residual rho 0.146, p 0.0124 relative rho -0.138, p 0.6953
+L rho 0.371, p 0.0790
+E rho -0.171, p 0.7376

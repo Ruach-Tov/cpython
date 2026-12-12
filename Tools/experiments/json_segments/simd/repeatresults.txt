@@ -1,0 +1,1 @@
+VE 20 40 8 56 per CPU [ 8.42 10.81  8.16] median and 95% interval 8.42 [ 7.02 11.23]

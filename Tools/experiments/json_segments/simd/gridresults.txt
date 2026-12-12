@@ -1,0 +1,30 @@
+VL repeat rank correlations and held-out slow-fast gaps (points)
+full 0.139 0.412
+additive -0.232 -0.212
+interaction 0.150 0.450
+relative -0.032 0.025
+V rho -0.494 gap -0.207 [ 1.02  1.01  0.92 -0.13 -0.07  0.16 -0.45  0.23 -0.78 -0.36  0.36 -0.43
+ -0.38 -0.54 -0.33 -0.65]
+L rho -0.332 gap -0.302 [-0.34 -0.22 -0.17  0.08 -0.13 -0.73 -0.38 -0.13  1.22 -0.56  0.67  0.54
+ -0.74 -0.14 -0.05  0.09]
+median profile p10 p90 [-1.61  3.38]
+VE repeat rank correlations and held-out slow-fast gaps (points)
+full 0.256 0.974
+additive 0.429 0.542
+interaction 0.183 0.334
+relative -0.112 -0.069
+V rho 0.385 gap 0.218 [-0.03 -0.39 -0.06  0.62 -0.6  -0.55 -0.1   0.11 -0.28 -0.35 -0.37 -0.05
+  0.1   0.04 -0.33 -0.5 ]
+E rho 0.291 gap 0.149 [-0.52  0.12  0.15  0.01  0.2   0.07 -0.19 -0.56 -0.27 -0.55 -0.47 -0.27
+ -0.11 -0.1  -0.16 -0.39]
+median profile p10 p90 [-1.02  2.62]
+LE repeat rank correlations and held-out slow-fast gaps (points)
+full 0.148 0.464
+additive 0.130 0.160
+interaction 0.146 0.146
+relative -0.138 -0.059
+L rho 0.371 gap 0.401 [ 0.17  0.06 -0.12 -0.38  0.07 -0.06  0.    0.62 -0.18 -0.3   0.09 -0.2
+ -0.48 -0.57 -0.54 -0.28]
+E rho -0.171 gap -0.180 [ 0.07 -0.58 -0.37 -0.14 -0.26 -0.45 -0.36 -0.04 -0.36  0.02 -0.13  0.13
+  0.01 -0.3   0.    0.43]
+median profile p10 p90 [-1.02  1.87]

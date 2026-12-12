@@ -117,6 +117,55 @@ json_writer_leaf(JSONWriter *writer, PyObject *value)
     return writer->tail == NULL ? -1 : 0;
 }
 
+// The first part is the writer's finished prefix, never an input leaf.
+// Resize only if it is the largest part and its Unicode kind suffices.
+static PyObject *
+json_join_parts(PyObject *parts)
+{
+    PyObject *first = PyList_GET_ITEM(parts, 0);
+    Py_ssize_t prefix = PyUnicode_GET_LENGTH(first);
+    Py_ssize_t size = prefix;
+    Py_ssize_t count = PyList_GET_SIZE(parts);
+    if (prefix >= 65536 && PyUnstable_Object_IsUniquelyReferenced(first)) {
+        Py_UCS4 limit = PyUnicode_MAX_CHAR_VALUE(first);
+        for (Py_ssize_t i = 1; i < count; i++) {
+            PyObject *part = PyList_GET_ITEM(parts, i);
+            Py_ssize_t n = PyUnicode_GET_LENGTH(part);
+            if (n > prefix || PyUnicode_MAX_CHAR_VALUE(part) > limit ||
+                n > PY_SSIZE_T_MAX - size) {
+                goto join;
+            }
+            size += n;
+        }
+        Py_INCREF(first);
+        if (PyList_SetItem(parts, 0, Py_NewRef(Py_None)) < 0 ||
+            PyUnicode_Resize(&first, size) < 0) {
+            Py_DECREF(first);
+            return NULL;
+        }
+        for (Py_ssize_t i = 1; i < count; i++) {
+            PyObject *part = PyList_GET_ITEM(parts, i);
+            Py_ssize_t n = PyUnicode_GET_LENGTH(part);
+            if (PyUnicode_CopyCharacters(first, prefix, part, 0, n) < 0) {
+                Py_DECREF(first);
+                return NULL;
+            }
+            prefix += n;
+        }
+        return first;
+    }
+join:
+    {
+        PyObject *empty = PyUnicode_FromString("");
+        if (empty == NULL) {
+            return NULL;
+        }
+        PyObject *result = PyUnicode_Join(empty, parts);
+        Py_DECREF(empty);
+        return result;
+    }
+}
+
 static PyObject *
 json_writer_finish(JSONWriter *writer)
 {
@@ -128,12 +177,7 @@ json_writer_finish(JSONWriter *writer)
 
     PyObject *result = NULL;
     if (tail != NULL && PyList_Append(writer->parts, tail) == 0) {
-        // Join determines the total length and Unicode kind before copying.
-        PyObject *empty = PyUnicode_FromString("");
-        if (empty != NULL) {
-            result = PyUnicode_Join(empty, writer->parts);
-            Py_DECREF(empty);
-        }
+        result = json_join_parts(writer->parts);
     }
     Py_XDECREF(tail);
     Py_DECREF(writer->parts);
@@ -2036,6 +2080,14 @@ json_reserve_array(JSONWriter *writer, PyObject *seq, PyObject *separator,
     Py_ssize_t n = PySequence_Fast_GET_SIZE(seq);
     if (n < 16 || writer->parts != NULL || tail->pos != 1 ||
         !PyUnicode_CheckExact(separator)) {
+        return;
+    }
+    // A lower bound that just misses the final size can cause a large
+    // last-minute relocation. Skip the hint for visibly escaped arrays.
+    PyObject *sample = PySequence_Fast_GET_ITEM(seq, 0);
+    if (PyUnicode_CheckExact(sample) && PyUnicode_IS_ASCII(sample) &&
+        PyUnicode_GET_LENGTH(sample) >= 128 &&
+        !json_clean_ascii(sample, ascii_only)) {
         return;
     }
     Py_ssize_t sep = PyUnicode_GET_LENGTH(separator);

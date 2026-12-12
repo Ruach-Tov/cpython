@@ -10,6 +10,14 @@ import time
 
 
 def payload(case):
+    if case == 'prefix':
+        return ['x' * (16 * 1024**2), 'b' * 4096], 5
+    if case == 'balanced':
+        return ['x' * (8 * 1024**2), 'b' * (8 * 1024**2)], 4
+    if case == 'many':
+        return ['x' * (1024**2)] + [str(i).zfill(4096) for i in range(3840)], 4
+    if case == 'prefix_wide':
+        return ['x' * (8 * 1024**2), 'b' * 4096, '🐈'], 2
     if case == 'small':
         return {'id': 123, 'name': 'Alice', 'info': [None, True, 123.5]}, 30000
     if case == 'records':
@@ -85,7 +93,7 @@ if __name__ == '__main__':
     parser.add_argument('--workers', type=int, default=1)
     parser.add_argument('--repeat', type=int, default=7)
     parser.add_argument('cases', nargs='+', choices=[
-        'small', 'records', 'escaped', 'mixed', 'distinct', 'big',
+        'prefix', 'balanced', 'many', 'prefix_wide', 'small', 'records', 'escaped', 'mixed', 'distinct', 'big',
         'nested', 'nested_sparse', 'mixed_distinct', 'medium', 'late', 'ascii', 'plain'])
     args = parser.parse_args()
     for case in args.cases:

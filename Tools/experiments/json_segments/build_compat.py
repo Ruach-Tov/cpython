@@ -72,11 +72,41 @@ if __name__ == '__main__':
     if sys.version_info[:3] != (3, 12, 16):
         raise SystemExit('This compatibility experiment requires 3.12.16')
     base, parent, branch = [Path(arg).read_text() for arg in sys.argv[1:]]
-    build('new312', adapt(base, parent, False))
+    # The existing writer and its deferred successor share the same shim.
+    build('new312', adapt(base, parent, 'JSONWriter' in parent))
     modified = adapt(base, branch, True)
     build('final312', modified)
-    # Only for bench_writev.py. Hand out complete segments at the last
-    # step instead of materializing a str. Never use this as json.dumps.
-    call = 'result = json_join_parts(writer->parts);'
+    # Two controls isolate the sizing changes and reuse of emitted spans.
+    assert modified.count('writer->last_escape == pystr') == 2
+    assert modified.count('last == part.text') == 1
+    fused = modified.replace('writer->last_escape == pystr', '0')
+    fused = fused.replace('last == part.text', '0')
+    build('fusion', fused)
+    assert fused.count('writer->seen_escape || writer->parts != NULL') == 2
+    build('sizing', fused.replace('writer->seen_escape || writer->parts != NULL', '0'))
+    # Export separate Unicode chunks only for the descriptor microbenchmark.
+    # This shim materializes each escaped chunk, never the entire document.
+    call = 'result = json_join_parts(writer);'
     assert modified.count(call) == 1
-    build('fragments', modified.replace(call, 'result = Py_NewRef(writer->parts);'))
+    chunks = r"""
+        result = PyList_New(writer->used);
+        if (result != NULL) {
+            for (Py_ssize_t i = 0; i < writer->used; i++) {
+                JSONPart part = writer->parts[i];
+                PyObject *piece;
+                if (!part.escaped_size) {
+                    piece = Py_NewRef(part.text);
+                }
+                else {
+                    piece = PyUnicode_New(part.escaped_size,
+                        writer->ascii_only ? 127 : PyUnicode_MAX_CHAR_VALUE(part.text));
+                    if (piece == NULL) {
+                        Py_CLEAR(result);
+                        break;
+                    }
+                    json_emit_escape(piece, 0, part.text, writer->ascii_only);
+                }
+                PyList_SET_ITEM(result, i, piece);
+            }
+        }"""
+    build('fragments', modified.replace(call, chunks))

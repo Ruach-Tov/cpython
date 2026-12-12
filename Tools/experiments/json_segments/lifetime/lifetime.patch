@@ -1,0 +1,378 @@
+--- a/Include/cpython/unicodeobject.h
++++ b/Include/cpython/unicodeobject.h
+@@ -266,7 +266,12 @@
+     }
+     return _PyUnicode_NONCOMPACT_DATA(op);
+ }
+-#define PyUnicode_DATA(op) PyUnicode_DATA(_PyObject_CAST(op))
++PyAPI_FUNC(void) _PyLifeAccess(PyObject *, const char *);
++static inline void *_PyLifeData(PyObject *op, const char *caller) {
++    _PyLifeAccess(op, caller);
++    return PyUnicode_DATA(op);
++}
++#define PyUnicode_DATA(op) _PyLifeData(_PyObject_CAST(op), __func__)
+ 
+ /* Return pointers to the canonical representation cast to unsigned char,
+    Py_UCS2, or Py_UCS4 for direct character access.
+--- a/Objects/unicodeobject.c
++++ b/Objects/unicodeobject.c
+@@ -105,6 +105,7 @@
+ 
+ // Maximum code point of Unicode 6.0: 0x10ffff (1,114,111).
+ // The value must be the same in fileutils.c.
++#include "lifeprobe.h"
+ #define MAX_UNICODE 0x10ffff
+ 
+ #ifdef Py_DEBUG
+@@ -1134,7 +1135,22 @@
+     _Py_ForgetReference(unicode);
+ #endif
+ 
++    LifeEntry *pending = NULL;
++    if (measuring) {
++        LifeEntry **slot=life_find(unicode);
++        if (*slot && (*slot)->producer==LP_UNKNOWN) {
++            pending=*slot;
++            *slot=pending->next;
++        }
++        else life_retire(unicode, LP_RESIZED);
++    }
+     new_unicode = (PyObject *)PyObject_Realloc(unicode, new_size);
++    if (pending) {
++        pending->key=new_unicode ? new_unicode : unicode;
++        LifeEntry **slot=life_find(pending->key);
++        pending->next=*slot;
++        *slot=pending;
++    }
+     if (new_unicode == NULL) {
+         _Py_NewReferenceNoTotal(unicode);
+         PyErr_NoMemory();
+@@ -1403,6 +1419,11 @@
+     unicode_fill_invalid((PyObject*)unicode, 0);
+ #endif
+     assert(_PyUnicode_CheckConsistency((PyObject*)unicode, 0));
++    if (measuring) {
++        life_birth(obj);
++        births++;
++        birth_bytes+=(uint64_t)size*char_size;
++    }
+     return obj;
+ }
+ 
+@@ -1771,6 +1792,7 @@
+             _Py_SetImmortal(unicode);
+             return;
+     }
++    life_retire(unicode, LP_DEAD);
+     if (_PyUnicode_HAS_UTF8_MEMORY(unicode)) {
+         PyObject_Free(_PyUnicode_UTF8(unicode));
+     }
+@@ -4004,6 +4026,7 @@
+         return NULL;
+     }
+ 
++    _PyLifeAccess(unicode, __func__);
+     if (PyUnicode_UTF8(unicode) == NULL) {
+         if (unicode_fill_utf8(unicode) == -1) {
+             return NULL;
+@@ -5301,6 +5324,7 @@
+         return NULL;
+     }
+ 
++    _PyLifeAccess(unicode, __func__);
+     if (PyUnicode_UTF8(unicode))
+         return PyBytes_FromStringAndSize(PyUnicode_UTF8(unicode),
+                                          PyUnicode_UTF8_LENGTH(unicode));
+@@ -9886,13 +9910,13 @@
+ 
+             /* Copy item, and maybe the separator. */
+             if (i && seplen != 0) {
+-                _PyUnicode_FastCopyCharacters(res, res_offset, sep, 0, seplen);
++                life_copy(res, res_offset, sep, 0, seplen);
+                 res_offset += seplen;
+             }
+ 
+             itemlen = PyUnicode_GET_LENGTH(item);
+             if (itemlen != 0) {
+-                _PyUnicode_FastCopyCharacters(res, res_offset, item, 0, itemlen);
++                life_copy(res, res_offset, item, 0, itemlen);
+                 res_offset += itemlen;
+             }
+         }
+@@ -9901,6 +9925,7 @@
+ 
+     Py_XDECREF(sep);
+     assert(_PyUnicode_CheckConsistency(res, 1));
++    life_publish(res, LP_JOIN);
+     return res;
+ 
+   onError:
+@@ -11069,9 +11094,10 @@
+     result = PyUnicode_New(new_len, maxchar);
+     if (result == NULL)
+         return NULL;
+-    _PyUnicode_FastCopyCharacters(result, 0, left, 0, left_len);
+-    _PyUnicode_FastCopyCharacters(result, left_len, right, 0, right_len);
++    life_copy(result, 0, left, 0, left_len);
++    life_copy(result, left_len, right, 0, right_len);
+     assert(_PyUnicode_CheckConsistency(result, 1));
++    life_publish(result, LP_CONCAT);
+     return result;
+ }
+ 
+@@ -11129,7 +11155,7 @@
+             goto error;
+ 
+         /* copy 'right' into the newly allocated area of 'left' */
+-        _PyUnicode_FastCopyCharacters(*p_left, left_len, right, 0, right_len);
++        life_copy(*p_left, left_len, right, 0, right_len);
+     }
+     else {
+         maxchar = PyUnicode_MAX_CHAR_VALUE(left);
+@@ -11140,9 +11166,10 @@
+         res = PyUnicode_New(new_len, maxchar);
+         if (res == NULL)
+             goto error;
+-        _PyUnicode_FastCopyCharacters(res, 0, left, 0, left_len);
+-        _PyUnicode_FastCopyCharacters(res, left_len, right, 0, right_len);
++        life_copy(res, 0, left, 0, left_len);
++        life_copy(res, left_len, right, 0, right_len);
+         Py_DECREF(left);
++        life_publish(res, LP_APPEND);
+         *p_left = res;
+     }
+     assert(_PyUnicode_CheckConsistency(*p_left, 1));
+@@ -12033,14 +12060,18 @@
+     length = end - start;
+     if (PyUnicode_IS_ASCII(self)) {
+         data = PyUnicode_1BYTE_DATA(self);
+-        return _PyUnicode_FromASCII((const char*)(data + start), length);
++        PyObject *part = _PyUnicode_FromASCII((const char*)(data + start), length);
++        life_publish(part, LP_SLICE);
++        return part;
+     }
+     else {
+         kind = PyUnicode_KIND(self);
+         data = PyUnicode_1BYTE_DATA(self);
+-        return PyUnicode_FromKindAndData(kind,
++        PyObject *part = PyUnicode_FromKindAndData(kind,
+                                          data + kind * start,
+                                          length);
++        life_publish(part, LP_SLICE);
++        return part;
+     }
+ }
+ 
+@@ -12233,6 +12264,7 @@
+     }
+ 
+     assert(_PyUnicode_CheckConsistency(u, 1));
++    life_publish(u, LP_REPEAT);
+     return u;
+ }
+ 
+@@ -13338,7 +13370,7 @@
+         if (_PyUnicodeWriter_PrepareInternal(writer, len, maxchar) == -1)
+             return -1;
+     }
+-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
++    life_copy(writer->buffer, writer->pos,
+                                   str, 0, len);
+     writer->pos += len;
+     return 0;
+@@ -13370,7 +13402,7 @@
+     if (_PyUnicodeWriter_Prepare(writer, len, maxchar) < 0)
+         return -1;
+ 
+-    _PyUnicode_FastCopyCharacters(writer->buffer, writer->pos,
++    life_copy(writer->buffer, writer->pos,
+                                   str, start, len);
+     writer->pos += len;
+     return 0;
+@@ -13479,6 +13511,7 @@
+     }
+ 
+     assert(_PyUnicode_CheckConsistency(str, 1));
++    life_publish(str, LP_WRITER);
+     return unicode_result(str);
+ }
+ 
+--- a/Python/sysmodule.c
++++ b/Python/sysmodule.c
+@@ -2458,7 +2458,9 @@
+ #endif
+ 
+ 
++extern PyObject *_PyLifeToggle(PyObject *, PyObject *);
+ static PyMethodDef sys_methods[] = {
++    {"_str_life", _PyLifeToggle, METH_O, NULL},
+     /* Might as well keep this in alphabetic order */
+     SYS_ADDAUDITHOOK_METHODDEF
+     {"audit", _PyCFunction_CAST(sys_audit), METH_FASTCALL, audit_doc },
+--- a/Modules/_json.c
++++ b/Modules/_json.c
+@@ -9,6 +9,7 @@
+ #endif
+ 
+ #include "Python.h"
++PyAPI_FUNC(void) _PyLifeJSON(PyObject *);
+ #include "pycore_ceval.h"           // _Py_EnterRecursiveCall()
+ #include "pycore_runtime.h"         // _PyRuntime
+ #include "structmember.h"           // PyMemberDef
+@@ -1346,7 +1347,9 @@
+     PyObject *encoded;
+ 
+     if (s->fast_encode) {
+-        return s->fast_encode(NULL, obj);
++        encoded = s->fast_encode(NULL, obj);
++        _PyLifeJSON(encoded);
++        return encoded;
+     }
+     encoded = PyObject_CallOneArg(s->encoder, obj);
+     if (encoded != NULL && !PyUnicode_Check(encoded)) {
+@@ -1393,12 +1396,14 @@
+     }
+     else if (PyLong_Check(obj)) {
+         PyObject *encoded = PyLong_Type.tp_repr(obj);
++        _PyLifeJSON(encoded);
+         if (encoded == NULL)
+             return -1;
+         return _steal_accumulate(writer, encoded);
+     }
+     else if (PyFloat_Check(obj)) {
+         PyObject *encoded = encoder_encode_float(s, obj);
++        _PyLifeJSON(encoded);
+         if (encoded == NULL)
+             return -1;
+         return _steal_accumulate(writer, encoded);
+--- /dev/null
++++ b/Objects/lifeprobe.h
+@@ -0,0 +1,128 @@
++/* Single thread, one interpreter, GIL build. No owning Python references. */
++#include <stdlib.h>
++#include <string.h>
++
++enum { LP_CONCAT, LP_APPEND, LP_JOIN, LP_REPEAT, LP_SLICE, LP_WRITER, LP_JSON, LP_UNKNOWN, LP_N };
++enum { LP_DEAD, LP_RESIZED, LP_LIVE };
++typedef struct LifeEntry {
++    PyObject *key;
++    struct LifeEntry *next;
++    uint64_t bytes;
++    int producer, composed, other;
++} LifeEntry;
++
++typedef struct { uint64_t n, bytes; } LifeTotal;
++static LifeEntry *life_table[65536];
++static LifeTotal totals[LP_N][3][2][2][3];
++static int measuring;
++static uint64_t births, birth_bytes, lost;
++static PyObject *copy_source;
++
++static LifeEntry **life_find(PyObject *s)
++{
++    uintptr_t hash = ((uintptr_t)s >> 4) * 2654435761u;
++    LifeEntry **slot = &life_table[(hash >> 16) & 65535];
++    while (*slot && (*slot)->key != s) slot = &(*slot)->next;
++    return slot;
++}
++
++static void life_birth(PyObject *s)
++{
++    if (!measuring || !s || !PyUnicode_CheckExact(s)) return;
++    LifeEntry **slot = life_find(s);
++    if (*slot) { lost++; return; }
++    LifeEntry *e = malloc(sizeof *e);
++    if (!e) { lost++; return; }
++    *e = (LifeEntry){.key=s, .producer=LP_UNKNOWN,
++                     .bytes=(uint64_t)PyUnicode_GET_LENGTH(s)*PyUnicode_KIND(s)};
++    *slot = e;
++}
++
++static void life_publish(PyObject *s, int producer)
++{
++    if (!measuring || !s) return;
++    LifeEntry *e=*life_find(s);
++    if (!e) return;
++    if (e->producer!=LP_UNKNOWN) {lost++; return;}
++    e->producer=producer;
++    e->bytes=(uint64_t)PyUnicode_GET_LENGTH(s)*PyUnicode_KIND(s);
++}
++
++static void life_retire(PyObject *s, int end)
++{
++    if (!measuring) return;
++    LifeEntry **slot = life_find(s);
++    LifeEntry *e = *slot;
++    if (!e) return;
++    *slot = e->next;
++    int bin = e->bytes < 64 ? 0 : e->bytes < 1024 ? 1 : 2;
++    LifeTotal *t = &totals[e->producer][end][e->composed][e->other][bin];
++    t->n++;
++    t->bytes += e->bytes;
++    free(e);
++}
++
++void _PyLifeAccess(PyObject *s, const char *caller)
++{
++    if (!measuring) return;
++    LifeEntry *e = *life_find(s);
++    if (!e || e->producer==LP_UNKNOWN) return;
++    if (s==copy_source || strcmp(caller,"_PyUnicode_JoinArray")==0 ||
++        strcmp(caller,"unicode_repeat")==0 || strcmp(caller,"PyUnicode_Substring")==0)
++        e->composed=1;
++    else e->other=1;
++}
++
++static void life_copy(PyObject *to, Py_ssize_t offset, PyObject *from,
++                      Py_ssize_t start, Py_ssize_t n)
++{
++    PyObject *saved=copy_source;
++    copy_source=from;
++    _PyUnicode_FastCopyCharacters(to,offset,from,start,n);
++    copy_source=saved;
++}
++
++PyObject *_PyLifeToggle(PyObject *module, PyObject *arg)
++{
++    if (arg==Py_True && !measuring) {
++        memset(totals,0,sizeof totals);
++        births=birth_bytes=lost=0;
++        measuring=1;
++        Py_RETURN_NONE;
++    }
++    if (arg!=Py_False || !measuring) {
++        PyErr_SetString(PyExc_ValueError,"expected True to start or False to stop");
++        return NULL;
++    }
++    for (size_t i=0;i<65536;i++) {
++        while (life_table[i]) life_retire(life_table[i]->key,LP_LIVE);
++    }
++    measuring=0;
++    PyObject *rows=PyList_New(0);
++    if (!rows) return NULL;
++    for (int p=0;p<LP_N;p++)
++    for (int end=0;end<3;end++)
++    for (int c=0;c<2;c++)
++    for (int o=0;o<2;o++)
++    for (int b=0;b<3;b++) {
++        LifeTotal t=totals[p][end][c][o][b];
++        if (!t.n) continue;
++        PyObject *row=Py_BuildValue("(iiiiiKK)",p,end,c,o,b,
++                      (unsigned long long)t.n,(unsigned long long)t.bytes);
++        if (!row || PyList_Append(rows,row)<0) {
++            Py_XDECREF(row); Py_DECREF(rows); return NULL;
++        }
++        Py_DECREF(row);
++    }
++    return Py_BuildValue("(KKKN)",(unsigned long long)births,
++                         (unsigned long long)birth_bytes,(unsigned long long)lost,rows);
++}
++
++PyAPI_FUNC(void) _PyLifeJSON(PyObject *s);
++void _PyLifeJSON(PyObject *s)
++{
++    if (measuring && s) {
++        LifeEntry *e=*life_find(s);
++        if (e && e->producer==LP_UNKNOWN) life_publish(s, LP_JSON);
++    }
++}

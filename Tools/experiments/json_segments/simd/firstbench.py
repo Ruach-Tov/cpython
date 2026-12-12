@@ -1,63 +1,59 @@
-from elbows import *
-import _json
-module=load('./firstsweep.so')
-lib=ctypes.PyDLL('./firstsweep.so')
-params=[ctypes.c_ssize_t.in_dll(lib,k) for k in ['first_limit','bare_limit','all_widths']]
-off=sys.maxsize
-def setup(p):
- if isinstance(p,tuple):
-    switch(module)
-    for val,k in zip(p,params):k.value=val
- else:switch(p)
-def run(kind,n,x,a,policies,trials=13,target=320000,mode=''):
- switch(_json)
- exp=json.dumps(x,ensure_ascii=a)
- lengths=len(exp)
- for p in policies.values():
-    setup(p)
-    assert json.dumps(x,ensure_ascii=a)==exp,(kind,n,a)
- del exp
- def dump():json.dumps(x,ensure_ascii=a)
- start=clock()
- for i in range(3):dump()
- loops=max(1,min(2000,int(target*3/max(1,clock()-start))))
- order=list(policies)
- samples={k:[] for k in policies}
- for _ in range(trials):
-    rng.shuffle(order)
-    for k in order:
-        setup(policies[k])
-        start=clock()
-        for i in range(loops):dump()
-        samples[k].append((clock()-start)/loops)
- print(json.dumps(dict(kind=kind,n=n,ascii=a,chars=lengths,mode=mode,runs=loops,ns=samples)),flush=True)
-def make(n,shape,kind):
- r=random.Random(n*29+23)
- s={'sparse':'a'*(n-1)+'\n','clean':'a'*n,'hex':'a'*(n-1)+'\0','latin':'é'*(n-1)+'\n','bmp':'猫'*(n-1)+'\n','emoji':'🐈'*(n-1)+'\n','half':r.randbytes(n-1).translate(bytes([97,10]*128)).decode()+'\n'}[kind]
- if shape=='bare':return s
- if shape=='one':return [s]
- if shape=='four':return [s]+[str(i)+s[1:] for i in range(3)]
- if shape=='key':return {s:42}
- if shape=='value':return {'field':s}
- if shape=='both':return {s:s[::-1]}
- if shape=='record':return [{'id':i,'ok':True,'data':s} for i in range(16)]
- if shape=='deep':
-    for i in range(24):s=[{'node':s}]
-    return s
- if shape=='latewide':return [s,'🐈']
- if shape=='tail':return [s]+['text']*128
- if shape=='repeat':return [s]*16
- raise ValueError(shape)
+"""Compare prefix validation against the identical capacity with full preflight."""
+import csv, gc, os, socket, sys, random, time
+from streambench import cases, receiver, send, encode, write_all, reference
+from firstio import send as first
+from check import load
+wide=load('widevec').try_stream
+
+def run(key,n,x):
+    ref=reference(x)
+    tx,rx=socket.socketpair()
+    fd=tx.fileno()
+    cap=4194304+4096
+    fs=[lambda:write_all(fd,[encode(x)]),
+        lambda:send(fd,x,1048576),lambda:first(fd,x,1048576),
+        lambda:wide(fd,x,cap),lambda:first(fd,x,cap)]
+    pid=os.fork()
+    if not pid:
+        tx.close()
+        try:
+            receiver(rx,ref,len(fs)*(blocks+1),peer)
+        except BaseException:
+            os._exit(1)
+        os._exit(0)
+    rx.close()
+    for i in range(-1,blocks):
+        order=list(range(len(fs)))
+        if i>=0:
+            rng.shuffle(order)
+        for k in order:
+            cpu=time.process_time_ns()
+            t=time.perf_counter_ns()
+            fs[k]()
+            ack=tx.recv(1)
+            elapsed=time.perf_counter_ns()-t
+            work=time.process_time_ns()-cpu
+            assert ack==b'K'
+            if i>=0:
+                w.writerow([key,n,i,names[k],elapsed,work])
+    tx.close()
+    assert os.waitpid(pid,0)[1]==0
+    sys.stdout.flush()
+
 if __name__=='__main__':
- cases=[]
- for shape in ['bare','one','four','key','value','both','deep','record','latewide','tail','repeat']:
-  for kind in (['sparse','half','hex','latin','bmp','emoji','clean'] if shape in ('one','bare') else ['sparse','half']):
-   if shape=='bare' and kind in ('bmp','emoji'):continue
-   for n in [4,8,16,24,32,48,64,96,128,192,256,384,512,768,1024,2048,4096,16384,65536,131072]:
-    for a in (False,True):
-     cases.append((shape,kind,n,a))
- rng.shuffle(cases)
- for shape,kind,n,a in cases:
-    x=make(n,shape,kind)
-    p={'off':(off,off,0),'on':(0,off,1)} if shape!='bare' else {'off':(off,off,0),'on':(off,0,0)}
-    run(shape,n,x,a,p,13,250000,kind)
+    cpu,peer,blocks=map(int,sys.argv[1:4])
+    os.sched_setaffinity(0,{cpu})
+    names='direct old1 first1 old4 first4'.split()
+    rng=random.Random(937+cpu)
+    gc.disable()
+    w=csv.writer(sys.stdout,lineterminator='\n')
+    w.writerow('case n block path ns cpu_ns'.split())
+    for key,n,x in cases():
+        if n==8388608:
+            run(key,n,x)
+    if '--neighbors' in sys.argv:
+        for size in (6,10,16):
+            n=size*1048576
+            half='a'*(n//2)
+            run(f'inline{size}',n,dict(msg=half+'🐈'+half))
+            run(f'mixed{size}',n,dict(a=half,b=half+'🐈',c='z'*1024))

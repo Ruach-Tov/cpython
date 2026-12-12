@@ -1,0 +1,54 @@
+--- irtrial.c
++++ irtrial.c
+@@ -1,2 +1,5 @@
++#include <stdint.h>
++intptr_t size_min = 0;
++intptr_t escape_min = 0;
+ #define PyUnstable_Object_IsUniquelyReferenced(x) (Py_REFCNT(x)==1)
+ /* JSON accelerator C extensor: _json module.
+@@ -412,5 +415,16 @@
+     if (dst == PyUnicode_1BYTE_KIND) {
+         Py_UCS1 *p = output;
+-        if (ascii_only) {
++        if (src == PyUnicode_1BYTE_KIND) {
++            #if PY_BIG_ENDIAN
++#define PAIR(x) ((92u << 8) | (x))
++#else
++#define PAIR(x) (92u | ((x) << 8))
++#endif
++            static const uint16_t actions[512] = {1,1,1,1,1,1,1,1,PAIR(98),PAIR(116),PAIR(110),1,PAIR(102),PAIR(114),1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,PAIR(34),0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,PAIR(92),0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,PAIR(98),PAIR(116),PAIR(110),1,PAIR(102),PAIR(114),1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,PAIR(34),0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,PAIR(92),0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1};
++#undef PAIR
++            const uint16_t *map = actions + 256 * !!ascii_only;
++            extern Py_ssize_t emitpair(void *, Py_ssize_t, const void *, Py_ssize_t, const uint16_t *);
++            pos = emitpair(p,pos,input,n,map);
++        } else         if (ascii_only) {
+             for (Py_ssize_t i = 0; i < n; i++) {
+                 Py_UCS4 c = PyUnicode_READ(src, input, i);
+@@ -575,5 +589,5 @@
+         output_size = input_chars + 2;
+     }
+-    else if (input_chars < JSON_LEAF_MIN ||
++    else if (input_chars < size_min ||
+              input_chars > (PY_SSIZE_T_MAX - 2) / 12) {
+         output_size = ascii_escape_size(input, kind, input_chars);
+@@ -611,5 +625,5 @@
+     }
+ 
+-    if (input_chars >= JSON_LEAF_MIN && PyUnicode_CheckExact(pystr)) {
++    if (input_chars >= escape_min && PyUnicode_CheckExact(pystr)) {
+         if (writer->seen_escape || writer->parts != NULL) {
+             return json_writer_leaf(writer, pystr, output_size);
+@@ -749,5 +763,5 @@
+     int clean = writer->last_clean == pystr || json_clean_ascii(pystr, 0);
+     Py_ssize_t output_size = clean ? input_chars + 2
+-        : (PyUnicode_IS_ASCII(pystr) && input_chars >= JSON_LEAF_MIN &&
++        : (PyUnicode_IS_ASCII(pystr) && input_chars >= size_min &&
+            input_chars <= (PY_SSIZE_T_MAX - 2) / 6)
+         ? json_raw_ascii_size(pystr) : escape_size(input, kind, input_chars);
+@@ -774,5 +788,5 @@
+     }
+ 
+-    if (input_chars >= JSON_LEAF_MIN && PyUnicode_CheckExact(pystr)) {
++    if (input_chars >= escape_min && PyUnicode_CheckExact(pystr)) {
+         if (writer->seen_escape || writer->parts != NULL) {
+             return json_writer_leaf(writer, pystr, output_size);

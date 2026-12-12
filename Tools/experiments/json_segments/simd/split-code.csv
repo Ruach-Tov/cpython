@@ -1,0 +1,7 @@
+build,file_bytes,visit_expansions,nested_plan_offset,nested_plan_bytes,leaf_bytes,emit_bytes,write_sites,char_sites
+realize,196744,3,0x12b80,3759,3927,7509,0,0
+firstvec,223256,0,0x13b90,1104,3176,6950,14,0
+split,244176,3,0x130c0,3759,3927,7509,0,0
+reverse,244176,3,0x1adc0,3759,3927,7509,0,0
+budget,235016,6,0x19440,6237,3927,7509,0,0
+forcewrite,223272,0,0x18450,1104,3197,6843,0,15

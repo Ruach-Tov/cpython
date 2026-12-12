@@ -35,16 +35,15 @@
          if (op >= SP_NUMBER) {
              if (op >= SP_REPEAT) {
                  size_t len = op-SP_REPEAT;
-@@ -2446,6 +2460,8 @@
-     Py_ssize_t sep = PyUnicode_GET_LENGTH(separator);
-     if (n < 2 || sep > (PY_SSIZE_T_MAX-2)/(n-1)) return NULL;
-     PyObject **items = PySequence_Fast_ITEMS(seq);
-+    // A homogeneous run uses the recursive writer, even at the root.
-+    if (numeric_kind(seq,allow_nan)) return NULL;
-     for (Py_ssize_t i=0; i<n; i++) {
-         if (!plan_supported(items[i]))
-             return scalar_array(seq,separator,ascii,allow_nan,i);
-@@ -2602,6 +2618,13 @@
+@@ -2525,6 +2539,7 @@
+     JSONWriter w;
+     PyEncoderObject *enc;
+     PyObject *active[NP_DEPTH];
++    int root_run;
+     NPString cache[32];
+     uint16_t local[128], *ops;
+     size_t count, capacity, index;
+@@ -2602,6 +2617,13 @@
              size = wide_digits(scalar_wide(x)) + _PyLong_IsNegative(x);
              op = SP_WIDE + size;
          }
@@ -58,7 +57,7 @@
          else {
              if (!scalar_supported(v,p->enc->allow_nan)) return 0;
              size = scalar_number(v,&p->numbers,&p->used,&p->cap);
-@@ -2613,6 +2636,8 @@
+@@ -2613,6 +2635,8 @@
      return np_add(p,size);
  }
  
@@ -67,11 +66,12 @@
  static int
  np_visit(Nested *p, PyObject *v, int depth)
  {
-@@ -2631,6 +2656,12 @@
+@@ -2631,6 +2655,13 @@
      p->total += (n-1)*sep;
      if (_Py_EnterRecursiveCall(" while encoding a JSON object")) return 0;
      int ok = 1;
-+    int run = dict ? 0 : numeric_kind(v,p->enc->allow_nan);
++    int run = depth == 0 ? p->root_run :
++              dict ? 0 : numeric_kind(v,p->enc->allow_nan);
 +    if (run) {
 +        ok = np_run_size(p,v,run);
 +        _Py_LeaveRecursiveCall();
@@ -99,20 +99,56 @@
          size_t n = op-SP_NUMBER;
          np_bytes(p,p->numbers+p->cursor,n);
          p->cursor += n;
-@@ -2741,6 +2775,16 @@
-     }
-     else if (PyList_CheckExact(v) || PyTuple_CheckExact(v)) {
+@@ -2743,6 +2777,13 @@
          np_char(p,'[');
-+        // Never infer a run from the next opcode alone. It could
-+        // belong to a nested child of the current sequence.
-+        int run = numeric_kind(v,p->enc->allow_nan);
-+        if (run) {
-+            assert(p->ops[p->index] == run);
-+            p->index++;
-+            np_emit_run(p,v,run);
+         Py_ssize_t n=PySequence_Fast_GET_SIZE(v);
+         PyObject **items=PySequence_Fast_ITEMS(v);
++        // If the first child is scalar, its instruction is next. When
++        // it is a container the next instruction might belong to it.
++        if (n >= RUN_MIN && numeric_type(items[0]) && p->ops[p->index] >= RUN_INT) {
++            np_emit_run(p,v,p->ops[p->index++]);
 +            np_char(p,']');
 +            return;
 +        }
-         Py_ssize_t n=PySequence_Fast_GET_SIZE(v);
-         PyObject **items=PySequence_Fast_ITEMS(v);
          for (Py_ssize_t i=0; i<n; i++) {
+             if (i) np_sep(p,p->enc->item_separator);
+             np_emit(p,items[i]);
+@@ -2753,9 +2794,9 @@
+ }
+ 
+ static PyObject *
+-nested_plan(PyEncoderObject *enc, PyObject *v)
++nested_plan(PyEncoderObject *enc, PyObject *v, int root_run)
+ {
+-    Nested p = {.enc=enc, .maxchar=127, .capacity=128,
++    Nested p = {.root_run=root_run, .enc=enc, .maxchar=127, .capacity=128,
+                 .w={.plan_first=1,.ascii_only=enc->fast_encode==write_escaped_ascii}};
+     p.ops = p.local;
+     if (np_visit(&p,v,0)) {
+@@ -2786,6 +2827,7 @@
+                                      &obj, &indent_level))
+         return NULL;
+ 
++    int root_run = 0;
+     if ((PyList_CheckExact(obj) || PyTuple_CheckExact(obj)) &&
+         self->indent == Py_None && self->fast_encode &&
+         (self->markers == Py_None || (PyDict_CheckExact(self->markers) &&
+@@ -2794,7 +2836,8 @@
+         PyUnicode_IS_ASCII(self->item_separator)) {
+         PyObject *text;
+         Py_BEGIN_CRITICAL_SECTION_SEQUENCE_FAST(obj);
+-        text = plan_array(obj, self->item_separator,
++        root_run = numeric_kind(obj,self->allow_nan);
++        text = root_run ? NULL : plan_array(obj, self->item_separator,
+                           self->fast_encode == write_escaped_ascii, self->allow_nan);
+         Py_END_CRITICAL_SECTION_SEQUENCE_FAST();
+         if (text) {
+@@ -2810,7 +2853,7 @@
+                                       PyDict_GET_SIZE(self->markers)==0)) &&
+         PyUnicode_CheckExact(self->item_separator) && PyUnicode_IS_ASCII(self->item_separator) &&
+         PyUnicode_CheckExact(self->key_separator) && PyUnicode_IS_ASCII(self->key_separator)) {
+-        PyObject *text = nested_plan(self,obj);
++        PyObject *text = nested_plan(self,obj,root_run);
+         if (text) {
+             PyObject *packed = PyTuple_Pack(1,text);
+             Py_DECREF(text);

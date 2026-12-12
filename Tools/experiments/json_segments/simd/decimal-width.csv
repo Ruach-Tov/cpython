@@ -1,0 +1,17 @@
+case,variant,width_ns_per_value,emit_ns_per_value
+random,cpp,44.65,51.67
+random,c,23.5,38.66
+random,portable,28.09,45.27
+random,ir,27.29,39.86
+floats,cpp,54.55,58.18
+floats,c,11.36,19.51
+floats,portable,11.37,18.71
+floats,ir,11.67,19.33
+whole,cpp,20.64,25.47
+whole,c,6.98,8.63
+whole,portable,6.9,8.91
+whole,ir,6.76,8.62
+cents,cpp,55.02,58.77
+cents,c,32.55,38.48
+cents,portable,39.38,43.37
+cents,ir,33.44,42.1

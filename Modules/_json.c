@@ -56,11 +56,21 @@ static PyMemberDef scanner_members[] = {
 /* Keep small tokens in a contiguous writer. Large, unescaped exact
  * strings can be held by reference until the final join. */
 typedef struct {
+    PyObject *text;
+    Py_ssize_t escaped_size;  // zero for a literal, else includes both quotes
+} JSONPart;
+
+typedef struct {
     PyUnicodeWriter *tail;
-    PyObject *parts;  // Lazily allocated list owning all finished pieces.
+    JSONPart *parts;
+    Py_ssize_t used, capacity;
+    PyObject *last_escape;  // borrowed from parts
+    Py_ssize_t last_size;
+    int ascii_only;
     PyObject *last_clean;  // Strong ref, local to this call and escape policy.
     int reserved;
     int seen_large;
+    int seen_escape;
 } JSONWriter;
 
 #define JSON_LEAF_MIN 4096
@@ -85,85 +95,134 @@ json_defer_string(JSONWriter *writer, PyObject *value, Py_ssize_t length)
 }
 
 static void
+json_parts_clear(JSONWriter *writer)
+{
+    for (Py_ssize_t i = 0; i < writer->used; i++) {
+        Py_XDECREF(writer->parts[i].text);
+    }
+    PyMem_Free(writer->parts);
+}
+
+static void
 json_writer_discard(JSONWriter *writer)
 {
     if (writer->tail != NULL) {
         PyUnicodeWriter_Discard(writer->tail);
     }
-    Py_XDECREF(writer->parts);
+    json_parts_clear(writer);
     Py_XDECREF(writer->last_clean);
 }
 
+// Keep metadata private across calls to user code. All text references
+// are owned by the vector, including the last escaped identity key.
 static int
-json_writer_leaf(JSONWriter *writer, PyObject *value)
+json_writer_leaf(JSONWriter *writer, PyObject *value, Py_ssize_t escaped_size)
 {
-    if (writer->parts == NULL) {
-        writer->parts = PyList_New(0);
-        if (writer->parts == NULL) {
+    // Leave one slot for the final tail.
+    if (writer->capacity - writer->used < 3) {
+        if (writer->capacity > PY_SSIZE_T_MAX / 2 / (Py_ssize_t)sizeof(JSONPart)) {
+            PyErr_NoMemory();
             return -1;
         }
+        Py_ssize_t cap = writer->capacity ? 2 * writer->capacity : 16;
+        JSONPart *p = PyMem_Realloc(writer->parts, cap * sizeof(*p));
+        if (p == NULL) {
+            PyErr_NoMemory();
+            return -1;
+        }
+        writer->parts = p;
+        writer->capacity = cap;
     }
     PyObject *prefix = PyUnicodeWriter_Finish(writer->tail);
     writer->tail = NULL;
     if (prefix == NULL) {
         return -1;
     }
-    int rc = PyList_Append(writer->parts, prefix);
-    Py_DECREF(prefix);
-    if (rc < 0 || PyList_Append(writer->parts, value) < 0) {
-        return -1;
+    writer->parts[writer->used++] = (JSONPart){prefix, 0};
+    if (escaped_size) {
+        writer->last_escape = value;
+        writer->last_size = escaped_size;
     }
+    writer->parts[writer->used++] = (JSONPart){Py_NewRef(value), escaped_size};
     writer->tail = PyUnicodeWriter_Create(0);
     return writer->tail == NULL ? -1 : 0;
 }
 
-// The first part is the writer's finished prefix, never an input leaf.
-// Resize only if it is the largest part and its Unicode kind suffices.
+static Py_ssize_t
+json_emit_escape(PyObject *out, Py_ssize_t pos, PyObject *source, int ascii_only);
+
 static PyObject *
-json_join_parts(PyObject *parts)
+json_join_parts(JSONWriter *writer)
 {
-    PyObject *first = PyList_GET_ITEM(parts, 0);
+    JSONPart *parts = writer->parts;
+    PyObject *first = parts[0].text;
     Py_ssize_t prefix = PyUnicode_GET_LENGTH(first);
-    Py_ssize_t size = prefix;
-    Py_ssize_t count = PyList_GET_SIZE(parts);
-    if (prefix >= 65536 && PyUnstable_Object_IsUniquelyReferenced(first)) {
-        Py_UCS4 limit = PyUnicode_MAX_CHAR_VALUE(first);
-        for (Py_ssize_t i = 1; i < count; i++) {
-            PyObject *part = PyList_GET_ITEM(parts, i);
-            Py_ssize_t n = PyUnicode_GET_LENGTH(part);
-            if (n > prefix || PyUnicode_MAX_CHAR_VALUE(part) > limit ||
-                n > PY_SSIZE_T_MAX - size) {
-                goto join;
-            }
-            size += n;
-        }
-        Py_INCREF(first);
-        if (PyList_SetItem(parts, 0, Py_NewRef(Py_None)) < 0 ||
-            PyUnicode_Resize(&first, size) < 0) {
-            Py_DECREF(first);
+    Py_ssize_t size = 0, largest = 0;
+    Py_UCS4 maxchar = 127;
+    for (Py_ssize_t i = 0; i < writer->used; i++) {
+        JSONPart part = parts[i];
+        Py_ssize_t n = part.escaped_size ? part.escaped_size : PyUnicode_GET_LENGTH(part.text);
+        if (n > PY_SSIZE_T_MAX - size) {
+            PyErr_SetString(PyExc_OverflowError, "JSON result is too long");
             return NULL;
         }
-        for (Py_ssize_t i = 1; i < count; i++) {
-            PyObject *part = PyList_GET_ITEM(parts, i);
-            Py_ssize_t n = PyUnicode_GET_LENGTH(part);
-            if (PyUnicode_CopyCharacters(first, prefix, part, 0, n) < 0) {
-                Py_DECREF(first);
+        size += n;
+        largest = Py_MAX(largest, n);
+        if (!part.escaped_size || !writer->ascii_only) {
+            maxchar = Py_MAX(maxchar, PyUnicode_MAX_CHAR_VALUE(part.text));
+        }
+    }
+
+    PyObject *result;
+    Py_ssize_t pos = 0, start = 0;
+    if (prefix >= 65536 && prefix == largest &&
+        maxchar == PyUnicode_MAX_CHAR_VALUE(first) &&
+        PyUnstable_Object_IsUniquelyReferenced(first)) {
+        if (PyUnicode_Resize(&parts[0].text, size) < 0) {
+            return NULL;
+        }
+        result = parts[0].text;
+        parts[0].text = NULL;  // transfer to result
+        pos = prefix;
+        start = 1;
+    }
+    else {
+        result = PyUnicode_New(size, maxchar);
+        if (result == NULL) {
+            return NULL;
+        }
+    }
+
+    PyObject *last = NULL;
+    Py_ssize_t offset = 0;
+    for (Py_ssize_t i = start; i < writer->used; i++) {
+        JSONPart part = parts[i];
+        if (!part.escaped_size) {
+            Py_ssize_t n = PyUnicode_GET_LENGTH(part.text);
+            if (PyUnicode_CopyCharacters(result, pos, part.text, 0, n) < 0) {
+                Py_DECREF(result);
                 return NULL;
             }
-            prefix += n;
+            pos += n;
         }
-        return first;
-    }
-join:
-    {
-        PyObject *empty = PyUnicode_FromString("");
-        if (empty == NULL) {
-            return NULL;
+        else if (last == part.text) {
+            // Immutable exact string, same escape policy. The previously
+            // emitted range is complete and cannot overlap the destination.
+            char *data = PyUnicode_DATA(result);
+            int width = PyUnicode_KIND(result);
+            memcpy(data + pos * width, data + offset * width,
+                   part.escaped_size * width);
+            pos += part.escaped_size;
         }
-        PyObject *result = PyUnicode_Join(empty, parts);
-        Py_DECREF(empty);
-        return result;
+        else {
+            last = part.text;
+            offset = pos;
+            pos = json_emit_escape(result, pos, part.text, writer->ascii_only);
+            assert(pos - offset == part.escaped_size);
+        }
     }
+    assert(pos == size);
+    return result;
 }
 
 static PyObject *
@@ -174,13 +233,13 @@ json_writer_finish(JSONWriter *writer)
     if (writer->parts == NULL) {
         return tail;
     }
-
     PyObject *result = NULL;
-    if (tail != NULL && PyList_Append(writer->parts, tail) == 0) {
-        result = json_join_parts(writer->parts);
+    if (tail != NULL) {
+        assert(writer->used < writer->capacity);
+        writer->parts[writer->used++] = (JSONPart){tail, 0};
+        result = json_join_parts(writer);
     }
-    Py_XDECREF(tail);
-    Py_DECREF(writer->parts);
+    json_parts_clear(writer);
     return result;
 }
 
@@ -288,6 +347,105 @@ ascii_escape_unichar(Py_UCS4 c, unsigned char *output, Py_ssize_t chars)
             output[chars++] = Py_hexdigits[(c      ) & 0xf];
     }
     return chars;
+}
+
+// Short escapes add one byte. Hexadecimal escapes add five.
+// The bound makes the two independent reductions safe to vectorize.
+static Py_ssize_t
+json_raw_ascii_size(PyObject *source)
+{
+    Py_ssize_t n = PyUnicode_GET_LENGTH(source);
+    const Py_UCS1 *data = PyUnicode_1BYTE_DATA(source);
+    Py_ssize_t total = n + 2;
+    for (Py_ssize_t i = 0; i < n;) {
+        unsigned short count = 0, slow = 0;
+        Py_ssize_t end = i + Py_MIN(n - i, 32768);
+        for (; i < end; i++) {
+            Py_UCS1 c = data[i];
+            int control = c < 32;
+            int named = (c == 8) | (c == 9) | (c == 10) | (c == 12) | (c == 13);
+            count += control | (c == '"') | (c == '\\');
+            slow += control & !named;
+        }
+        total += count + 4 * slow;
+    }
+    return total;
+}
+
+// For ASCII-only JSON each non-BMP code point needs two UTF-16 escapes.
+// Use a fixed input kind in the hot loop so the compiler can vectorize it.
+static inline Py_ssize_t
+json_ascii_escaped_size(const void *data, int kind, Py_ssize_t n)
+{
+    Py_ssize_t total = n + 2;
+    for (Py_ssize_t i = 0; i < n;) {
+        unsigned int extra = 0;
+        Py_ssize_t end = i + Py_MIN(n - i, 32768);
+        for (; i < end; i++) {
+            Py_UCS4 c = PyUnicode_READ(kind, data, i);
+            int needs_hex_or_named = (c < 32) | (c >= 127);
+            int named = (c == 8) | (c == 9) | (c == 10) | (c == 12) | (c == 13);
+            extra += (needs_hex_or_named | (c == '"') | (c == '\\')) +
+                     4 * (needs_hex_or_named & !named) + 6 * (c >= 0x10000);
+        }
+        total += extra;
+    }
+    return total;
+}
+
+static Py_ssize_t
+json_emit_escape(PyObject *out, Py_ssize_t pos, PyObject *source, int ascii_only)
+{
+    int src = PyUnicode_KIND(source);
+    int dst = PyUnicode_KIND(out);
+    const void *input = PyUnicode_DATA(source);
+    void *output = PyUnicode_DATA(out);
+    Py_ssize_t n = PyUnicode_GET_LENGTH(source);
+    PyUnicode_WRITE(dst, output, pos++, '"');
+    if (dst == PyUnicode_1BYTE_KIND) {
+        Py_UCS1 *p = output;
+        if (ascii_only) {
+            for (Py_ssize_t i = 0; i < n; i++) {
+                Py_UCS4 c = PyUnicode_READ(src, input, i);
+                if (S_CHAR(c)) {
+                    p[pos++] = c;
+                }
+                else {
+                    pos = ascii_escape_unichar(c, p, pos);
+                }
+            }
+        }
+        else {
+            const Py_UCS1 *data = input;
+            assert(src == PyUnicode_1BYTE_KIND);
+            for (Py_ssize_t i = 0; i < n; i++) {
+                Py_UCS1 c = data[i];
+                if (c >= 32 && c != '"' && c != '\\') {
+                    p[pos++] = c;
+                }
+                else {
+                    pos = ascii_escape_unichar(c, p, pos);
+                }
+            }
+        }
+    }
+    else {
+        for (Py_ssize_t i = 0; i < n; i++) {
+            Py_UCS4 c = PyUnicode_READ(src, input, i);
+            if (ascii_only ? S_CHAR(c) : (c >= 32 && c != '"' && c != '\\')) {
+                PyUnicode_WRITE(dst, output, pos++, c);
+            }
+            else {
+                Py_UCS1 buf[12];
+                Py_ssize_t len = ascii_escape_unichar(c, buf, 0);
+                for (Py_ssize_t j = 0; j < len; j++) {
+                    PyUnicode_WRITE(dst, output, pos++, buf[j]);
+                }
+            }
+        }
+    }
+    PyUnicode_WRITE(dst, output, pos++, '"');
+    return pos;
 }
 
 static Py_ssize_t
@@ -400,10 +558,28 @@ write_escaped_ascii(JSONWriter *writer, PyObject *pystr)
     input = PyUnicode_DATA(pystr);
     kind = PyUnicode_KIND(pystr);
 
+    if (writer->last_escape == pystr) {
+        return json_writer_leaf(writer, pystr, writer->last_size);
+    }
     // Exact strings are immutable. The previous clean leaf needs no rescan.
     int clean = writer->last_clean == pystr || json_clean_ascii(pystr, 1);
-    Py_ssize_t output_size = clean ? input_chars + 2
-        : ascii_escape_size(input, kind, input_chars);
+    Py_ssize_t output_size;
+    if (clean) {
+        output_size = input_chars + 2;
+    }
+    else if (input_chars < JSON_LEAF_MIN ||
+             input_chars > (PY_SSIZE_T_MAX - 2) / 12) {
+        output_size = ascii_escape_size(input, kind, input_chars);
+    }
+    else if (kind == PyUnicode_4BYTE_KIND) {
+        output_size = json_ascii_escaped_size(input, PyUnicode_4BYTE_KIND, input_chars);
+    }
+    else if (kind == PyUnicode_2BYTE_KIND) {
+        output_size = json_ascii_escaped_size(input, PyUnicode_2BYTE_KIND, input_chars);
+    }
+    else {
+        output_size = json_ascii_escaped_size(input, PyUnicode_1BYTE_KIND, input_chars);
+    }
     if (output_size < 0) {
         return -1;
     }
@@ -417,7 +593,7 @@ write_escaped_ascii(JSONWriter *writer, PyObject *pystr)
         // on str subclasses
         assert(PyUnicode_IS_ASCII(pystr));
         if (json_defer_string(writer, pystr, input_chars)) {
-            if (json_writer_leaf(writer, pystr) < 0) {
+            if (json_writer_leaf(writer, pystr, 0) < 0) {
                 return -1;
             }
         }
@@ -427,6 +603,13 @@ write_escaped_ascii(JSONWriter *writer, PyObject *pystr)
         return PyUnicodeWriter_WriteChar(writer->tail, '"');
     }
 
+    if (input_chars >= JSON_LEAF_MIN && PyUnicode_CheckExact(pystr)) {
+        if (writer->seen_escape || writer->parts != NULL) {
+            return json_writer_leaf(writer, pystr, output_size);
+        }
+        // One isolated escape should not force a whole-document join.
+        writer->seen_escape = 1;
+    }
     PyObject *rval = ascii_escape_unicode_and_size(input, kind, input_chars, output_size);
     if (rval == NULL) {
         return -1;
@@ -552,10 +735,15 @@ write_escaped_unicode(JSONWriter *writer, PyObject *pystr)
     int kind = PyUnicode_KIND(pystr);
     Py_UCS4 maxchar = PyUnicode_MAX_CHAR_VALUE(pystr);
 
+    if (writer->last_escape == pystr) {
+        return json_writer_leaf(writer, pystr, writer->last_size);
+    }
     // Exact strings are immutable. The previous clean leaf needs no rescan.
     int clean = writer->last_clean == pystr || json_clean_ascii(pystr, 0);
     Py_ssize_t output_size = clean ? input_chars + 2
-        : escape_size(input, kind, input_chars);
+        : (PyUnicode_IS_ASCII(pystr) && input_chars >= JSON_LEAF_MIN &&
+           input_chars <= (PY_SSIZE_T_MAX - 2) / 6)
+        ? json_raw_ascii_size(pystr) : escape_size(input, kind, input_chars);
     if (output_size < 0) {
         return -1;
     }
@@ -568,7 +756,7 @@ write_escaped_unicode(JSONWriter *writer, PyObject *pystr)
         // gh-148241: Avoid PyUnicodeWriter_WriteStr() which calls str(obj)
         // on str subclasses
         if (json_defer_string(writer, pystr, input_chars)) {
-            if (json_writer_leaf(writer, pystr) < 0) {
+            if (json_writer_leaf(writer, pystr, 0) < 0) {
                 return -1;
             }
         }
@@ -578,6 +766,13 @@ write_escaped_unicode(JSONWriter *writer, PyObject *pystr)
         return PyUnicodeWriter_WriteChar(writer->tail, '"');
     }
 
+    if (input_chars >= JSON_LEAF_MIN && PyUnicode_CheckExact(pystr)) {
+        if (writer->seen_escape || writer->parts != NULL) {
+            return json_writer_leaf(writer, pystr, output_size);
+        }
+        // One isolated escape should not force a whole-document join.
+        writer->seen_escape = 1;
+    }
     PyObject *rval = escape_unicode_and_size(input, kind, maxchar, input_chars, output_size);
     if (rval == NULL) {
         return -1;
@@ -1631,7 +1826,10 @@ encoder_call(PyObject *op, PyObject *args, PyObject *kwds)
                                      &obj, &indent_level))
         return NULL;
 
-    JSONWriter state = { .tail = PyUnicodeWriter_Create(0) };
+    JSONWriter state = {
+        .tail = PyUnicodeWriter_Create(0),
+        .ascii_only = self->fast_encode == write_escaped_ascii,
+    };
     JSONWriter *writer = &state;
     if (writer->tail == NULL) {
         return NULL;

@@ -1,0 +1,118 @@
+--- nested.c
++++ numeric.c
+@@ -2322,6 +2322,8 @@
+     return result;
+ }
+ 
++#include "numeric.h"
++
+ static PyObject *
+ scalar_array(PyObject *seq, PyObject *separator, int ascii, int allow_nan,
+              Py_ssize_t first)
+@@ -2367,6 +2369,12 @@
+             size = wide_digits(scalar_wide(x)) + _PyLong_IsNegative(x);
+             ops[i] = SP_WIDE + size;
+         }
++#if DEFER_FLOAT
++        else if (PyFloat_CheckExact(v)) {
++            size = json_decimal(PyFloat_AS_DOUBLE(v),NULL);
++            ops[i] = SP_FLOAT;
++        }
++#endif
+         else {
+             size = scalar_number(v,&tape,&used,&cap);
+             if (size < 0) goto done;
+@@ -2388,6 +2396,12 @@
+         }
+         PyObject *v = items[i];
+         unsigned op = ops[i];
++#if DEFER_FLOAT
++        if (op == SP_FLOAT) {
++            pos += json_decimal(PyFloat_AS_DOUBLE(v),(char *)dst+pos);
++            continue;
++        }
++#endif
+         if (op >= SP_NUMBER) {
+             if (op >= SP_REPEAT) {
+                 size_t len = op-SP_REPEAT;
+@@ -2446,6 +2460,8 @@
+     Py_ssize_t sep = PyUnicode_GET_LENGTH(separator);
+     if (n < 2 || sep > (PY_SSIZE_T_MAX-2)/(n-1)) return NULL;
+     PyObject **items = PySequence_Fast_ITEMS(seq);
++    // A homogeneous run uses the recursive writer, even at the root.
++    if (numeric_kind(seq,allow_nan)) return NULL;
+     for (Py_ssize_t i=0; i<n; i++) {
+         if (!plan_supported(items[i]))
+             return scalar_array(seq,separator,ascii,allow_nan,i);
+@@ -2602,6 +2618,13 @@
+             size = wide_digits(scalar_wide(x)) + _PyLong_IsNegative(x);
+             op = SP_WIDE + size;
+         }
++#if DEFER_FLOAT
++        else if (PyFloat_CheckExact(v)) {
++            if (!scalar_supported(v,p->enc->allow_nan)) return 0;
++            size = json_decimal(PyFloat_AS_DOUBLE(v),NULL);
++            op = SP_FLOAT;
++        }
++#endif
+         else {
+             if (!scalar_supported(v,p->enc->allow_nan)) return 0;
+             size = scalar_number(v,&p->numbers,&p->used,&p->cap);
+@@ -2613,6 +2636,8 @@
+     return np_add(p,size);
+ }
+ 
++#include "numericrun.h"
++
+ static int
+ np_visit(Nested *p, PyObject *v, int depth)
+ {
+@@ -2631,6 +2656,12 @@
+     p->total += (n-1)*sep;
+     if (_Py_EnterRecursiveCall(" while encoding a JSON object")) return 0;
+     int ok = 1;
++    int run = dict ? 0 : numeric_kind(v,p->enc->allow_nan);
++    if (run) {
++        ok = np_run_size(p,v,run);
++        _Py_LeaveRecursiveCall();
++        return ok;
++    }
+     if (dict) {
+         PyObject *k,*value;
+         Py_ssize_t pos = 0;
+@@ -2677,6 +2708,8 @@
+     np_bytes(p,PyUnicode_1BYTE_DATA(s),PyUnicode_GET_LENGTH(s));
+ }
+ 
++#include "numericemit.h"
++
+ static void
+ np_emit_leaf(Nested *p, PyObject *v, int key)
+ {
+@@ -2703,7 +2736,8 @@
+         return;
+     }
+     if (key) np_char(p,'"');
+-    if (op >= SP_NUMBER) {
++    if (op == SP_FLOAT) np_emit_float(p,v);
++    else if (op >= SP_NUMBER) {
+         size_t n = op-SP_NUMBER;
+         np_bytes(p,p->numbers+p->cursor,n);
+         p->cursor += n;
+@@ -2741,6 +2775,16 @@
+     }
+     else if (PyList_CheckExact(v) || PyTuple_CheckExact(v)) {
+         np_char(p,'[');
++        // Never infer a run from the next opcode alone. It could
++        // belong to a nested child of the current sequence.
++        int run = numeric_kind(v,p->enc->allow_nan);
++        if (run) {
++            assert(p->ops[p->index] == run);
++            p->index++;
++            np_emit_run(p,v,run);
++            np_char(p,']');
++            return;
++        }
+         Py_ssize_t n=PySequence_Fast_GET_SIZE(v);
+         PyObject **items=PySequence_Fast_ITEMS(v);
+         for (Py_ssize_t i=0; i<n; i++) {

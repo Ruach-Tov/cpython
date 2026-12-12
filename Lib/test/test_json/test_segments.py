@@ -69,3 +69,12 @@ class TestSegmentedEncoding(CTest):
                     obj = [text, text]
                     self.assertEqual(self.dumps(obj, ensure_ascii=ascii_only),
                                      pyjson.dumps(obj, ensure_ascii=ascii_only))
+
+    def test_prefix_reuse(self):
+        for char in ('x', 'é', '猫', '🐈'):
+            prefix = char * 65536
+            for suffix in ('y' * 4096, 'z' * 65536, '🐈' * 4096, 'w' * 131072):
+                data = [prefix, suffix, 'end']
+                expected = pyjson.dumps(data, ensure_ascii=False)
+                self.assertEqual(self.dumps(data, ensure_ascii=False), expected)
+                self.assertEqual(prefix, char * 65536)

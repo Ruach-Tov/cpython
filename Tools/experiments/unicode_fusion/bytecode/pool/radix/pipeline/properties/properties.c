@@ -6,8 +6,11 @@
 
 typedef struct {
     unsigned char reject[128];
-    int integer_ok;
-    int float_ok;
+    unsigned char integer_ok, float_ok, none_ok, true_ok, false_ok;
+} Policy;
+
+typedef struct {
+    Policy policy;
     int separator_ok;
     Py_ssize_t separator_size;
     int seen;
@@ -18,10 +21,10 @@ typedef struct {
 } Proof;
 
 static int
-alphabet_ok(Proof *proof, const char *alphabet)
+alphabet_ok(const Policy *policy, const char *alphabet)
 {
     for (; *alphabet; alphabet++) {
-        if (proof->reject[(unsigned char)*alphabet]) {
+        if (policy->reject[(unsigned char)*alphabet]) {
             return 0;
         }
     }
@@ -29,18 +32,159 @@ alphabet_ok(Proof *proof, const char *alphabet)
 }
 
 static int
-text_ok(Proof *proof, PyObject *text)
+text_ok(const Policy *policy, PyObject *text)
 {
     int kind = PyUnicode_KIND(text);
     const void *data = PyUnicode_DATA(text);
     Py_ssize_t n = PyUnicode_GET_LENGTH(text);
     for (Py_ssize_t i = 0; i < n; i++) {
         Py_UCS4 c = PyUnicode_READ(kind, data, i);
-        if (c < 128 && proof->reject[c]) {
+        if (c < 128 && policy->reject[c]) {
             return 0;
         }
     }
     return 1;
+}
+
+static void
+prepare(Policy *p, PyObject *reject)
+{
+    *p = (Policy){0};
+    for (Py_ssize_t i = 0; i < PyUnicode_GET_LENGTH(reject); i++) {
+        p->reject[PyUnicode_1BYTE_DATA(reject)[i]] = 1;
+    }
+    p->integer_ok = alphabet_ok(p, "-0123456789");
+    p->float_ok = alphabet_ok(p, "-+0123456789.einfa");
+    p->none_ok = alphabet_ok(p, "None");
+    p->true_ok = alphabet_ok(p, "True");
+    p->false_ok = alphabet_ok(p, "False");
+}
+
+/* An affirmative answer concerns the default str() alphabet only.
+   Keep conversions which might raise on the ordinary execution path. */
+static int
+scalar_ok(const Policy *p, PyObject *v)
+{
+    if (PyUnicode_CheckExact(v)) {
+        return text_ok(p, v);
+    }
+    if (PyFloat_CheckExact(v)) {
+        return p->float_ok;
+    }
+    if (PyLong_CheckExact(v) && p->integer_ok) {
+        int overflow;
+        (void)PyLong_AsLongAndOverflow(v, &overflow);
+        return !overflow && !PyErr_Occurred();
+    }
+    if (v == Py_None) {
+        return p->none_ok;
+    }
+    if (PyBool_Check(v)) {
+        return v == Py_True ? p->true_ok : p->false_ok;
+    }
+    return 0;
+}
+
+/* An exact translation dict may change between calls. Check every key
+   without invoking user code. No meaning is assigned to its values. */
+static int
+covers(const Policy *p, PyObject *table)
+{
+    if (!PyDict_CheckExact(table) || PyDict_GET_SIZE(table) > 128) {
+        return 0;
+    }
+    Py_ssize_t pos = 0;
+    PyObject *key;
+    while (PyDict_Next(table, &pos, &key, NULL)) {
+        if (!PyLong_CheckExact(key)) {
+            return 0;
+        }
+        int overflow;
+        long c = PyLong_AsLongAndOverflow(key, &overflow);
+        if (overflow || c < 0 || c >= 128 || !p->reject[c]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static PyObject *
+check(PyObject *self, PyObject *const *args, Py_ssize_t n)
+{
+    Policy p;
+    memcpy(&p, PyBytes_AS_STRING(self), sizeof(p));
+    if (n != 1 && n != 2) {
+        PyErr_SetString(PyExc_TypeError, "expected value and optional translation table");
+        return NULL;
+    }
+    int ok = (n == 1 || (PyUnicode_CheckExact(args[0]) && covers(&p, args[1])))
+             && scalar_ok(&p, args[0]);
+    return PyErr_Occurred() ? NULL : PyBool_FromLong(ok);
+}
+
+static PyMethodDef checker = {
+    "accepts", _PyCFunction_CAST(check), METH_FASTCALL, NULL
+};
+
+static PyObject *
+compile_policy(PyObject *self, PyObject *reject)
+{
+    if (!PyUnicode_CheckExact(reject) || !PyUnicode_IS_ASCII(reject)) {
+        PyErr_SetString(PyExc_ValueError, "expected exact ASCII rejection set");
+        return NULL;
+    }
+    Policy p;
+    prepare(&p, reject);
+    PyObject *data = PyBytes_FromStringAndSize((const char *)&p, sizeof(p));
+    if (!data) {
+        return NULL;
+    }
+    PyObject *result = PyCFunction_New(&checker, data);
+    Py_DECREF(data);
+    return result;
+}
+
+static int
+is_policy(PyObject *obj)
+{
+    return PyCFunction_Check(obj) &&
+           PyCFunction_GET_FUNCTION(obj) == checker.ml_meth;
+}
+
+/* Bound unary consumer for sites calling text.translate(default_table).
+   Check the text first so dirty inputs skip dictionary validation. */
+static PyObject *
+translate(PyObject *ctx, PyObject *text)
+{
+    PyObject *table = PyTuple_GET_ITEM(ctx, 1);
+    if (!PyUnicode_CheckExact(text)) {
+        return PyObject_CallMethod(text, "translate", "(O)", table);
+    }
+    Policy p;
+    PyObject *fn = PyTuple_GET_ITEM(ctx, 0);
+    memcpy(&p, PyBytes_AS_STRING(PyCFunction_GET_SELF(fn)), sizeof(p));
+    if (text_ok(&p, text) && covers(&p, table)) {
+        return Py_NewRef(text);
+    }
+    return PyUnicode_Translate(text, table, "ignore");
+}
+
+static PyMethodDef translation = {
+    "translate", translate, METH_O, NULL
+};
+
+static PyObject *
+translator(PyObject *self, PyObject *args)
+{
+    PyObject *fn, *table;
+    if (!PyArg_ParseTuple(args, "OO:translator", &fn, &table)) {
+        return NULL;
+    }
+    if (!is_policy(fn)) {
+        PyErr_SetString(PyExc_TypeError, "expected a compiled policy");
+        return NULL;
+    }
+    return PyCFunction_New(&translation, args);
 }
 
 static int
@@ -72,35 +216,10 @@ fields_ok(Proof *proof, PyObject *seq)
         if (proof->strings_only && !PyUnicode_CheckExact(v)) {
             return 0;
         }
-        if (PyFloat_CheckExact(v)) {
-            if (!proof->float_ok) {
-                return 0;
-            }
-        }
-        else if (PyLong_CheckExact(v)) {
-            /* Avoid skipping decimal conversion errors for huge integers. */
-            if (!proof->integer_ok) {
-                return 0;
-            }
-            int overflow;
-            (void)PyLong_AsLongAndOverflow(v, &overflow);
-            if (overflow || PyErr_Occurred()) {
-                return 0;
-            }
-        }
-        else if (PyUnicode_CheckExact(v)) {
+        if (PyUnicode_CheckExact(v)) {
             cost = PyUnicode_GET_LENGTH(v);
-            if (cost > proof->budget || !text_ok(proof, v)) {
-                return 0;
-            }
         }
-        else if (v == Py_None || PyBool_Check(v)) {
-            if (!alphabet_ok(proof, v == Py_None ? "None" :
-                             (v == Py_True ? "True" : "False"))) {
-                return 0;
-            }
-        }
-        else {
+        if (cost > proof->budget || !scalar_ok(&proof->policy, v)) {
             return 0;
         }
         /* For str(scalar), the upper bound is not an exact length.
@@ -131,13 +250,19 @@ prove(PyObject *self, PyObject *args)
                           &width, &fill, &strings_only)) {
         return NULL;
     }
-    if (!PyUnicode_CheckExact(reject) || !PyUnicode_IS_ASCII(reject) ||
-        !PyUnicode_CheckExact(sep) || !sequence_ok(rows)) {
+    if (!PyUnicode_CheckExact(sep) || !sequence_ok(rows)) {
         Py_RETURN_FALSE;
     }
     Proof proof = {.budget = 1 << 24};
-    for (Py_ssize_t i = 0; i < PyUnicode_GET_LENGTH(reject); i++) {
-        proof.reject[PyUnicode_1BYTE_DATA(reject)[i]] = 1;
+    if (PyUnicode_CheckExact(reject) && PyUnicode_IS_ASCII(reject)) {
+        prepare(&proof.policy, reject);
+    }
+    else if (is_policy(reject)) {
+        memcpy(&proof.policy, PyBytes_AS_STRING(PyCFunction_GET_SELF(reject)),
+               sizeof(Policy));
+    }
+    else {
+        Py_RETURN_FALSE;
     }
     if (width != NULL) {
         if (fill == NULL || !PyUnicode_CheckExact(fill) ||
@@ -152,16 +277,14 @@ prove(PyObject *self, PyObject *args)
             }
             return PyErr_Occurred() ? NULL : Py_NewRef(Py_False);
         }
-        proof.fill_forbidden = !text_ok(&proof, fill);
+        proof.fill_forbidden = !text_ok(&proof.policy, fill);
         proof.strings_only = strings_only == Py_True;
     }
-    proof.integer_ok = alphabet_ok(&proof, "-0123456789");
-    proof.float_ok = alphabet_ok(&proof, "-+0123456789.einfa");
     proof.separator_size = PyUnicode_GET_LENGTH(sep);
     if (proof.separator_size > proof.budget) {
         Py_RETURN_FALSE;
     }
-    proof.separator_ok = text_ok(&proof, sep);
+    proof.separator_ok = text_ok(&proof.policy, sep);
     if (!fields_ok(&proof, prefix)) {
         return PyErr_Occurred() ? NULL : Py_NewRef(Py_False);
     }
@@ -175,6 +298,8 @@ prove(PyObject *self, PyObject *args)
 }
 
 static PyMethodDef methods[] = {
+    {"translator", translator, METH_VARARGS, "Bind a policy and live table to unary translation."},
+    {"policy", compile_policy, METH_O, "Compile an ASCII rejection set."},
     {"excludes", prove, METH_VARARGS,
      "excludes(forbidden_ascii, separator, prefix, rows[, width, fill, strings_only]) -> proved absent or unknown (False)"},
     {NULL, NULL, 0, NULL}

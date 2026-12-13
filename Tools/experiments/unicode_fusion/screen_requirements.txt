@@ -1,0 +1,9 @@
+asciichartpy==1.5.25
+asciimatics==1.15.0
+pillow==13.0.0
+plotille==6.0.5
+pyfiglet==1.0.4
+setuptools==84.2.1
+terminaltexteffects==0.15.0
+tqdm==4.70.1
+wcwidth==0.9.6

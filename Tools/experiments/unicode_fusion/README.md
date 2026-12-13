@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [line and screen probes](SCREENS.md) for six repeatable text rendering workloads.
+
 See [reusable Weave plans](WEAVE.md) for compile-once templates, guarded binding and the measured reuse threshold.
 
 See [Weave formatting instructions](FORMATTING.md) for shared field lowering, tests and Cave prompt timings.

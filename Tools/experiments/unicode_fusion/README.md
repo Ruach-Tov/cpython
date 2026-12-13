@@ -1,5 +1,6 @@
 # Private Unicode assembly on stock CPython
 
+See [composing producer plans](COMMON.md) for the shared JSON, HTML and Unicode builder.
 See [native assembly and destination selection](STRATEGIES.md) for the follow-up measurements.
 
 These opt-in experiments run on an unmodified interpreter. Neither the Unicode object layout nor the extension call path changes. Only participating producers defer work. A private operation can pass pieces into another private operation. Ordinary Python results, repr hooks, and extension consumers still receive actual strings. Unrelated extensions can walk frames without encountering a new str representation. The experiments do not turn arbitrary Python join calls into lazy operations.

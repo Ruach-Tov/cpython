@@ -1,3 +1,4 @@
+from adaptive import pretty
 import pprint, random, sys, unittest
 from pathlib import Path
 import direct, stable
@@ -34,13 +35,13 @@ cases = [cycle, [cycle], {Custom():Custom()}, [Custom()], L([1, 2]), D(a=[3]),
 cases.extend(tree(4) for _ in range(500))
 def run(p, x):
     return p._safe_repr(x, {}, p._depth, 0), p.pformat(x)
-for mode in ['stock','writer','join','guarded']:
+for mode in ['stock','writer','join','guarded','native']:
     for i, x in enumerate(cases):
         p = (Child if i % 9 == 7 else P)(width=15+i%60, depth=2 if i%4 else None,
                 sort_dicts=bool(i%2), compact=bool(i%3), underscore_numbers=bool(i%5))
         P._safe_repr = variant('stock')
         expected = run(p,x)
-        P._safe_repr = guarded if mode == 'guarded' else variant(mode)
+        P._safe_repr = pretty if mode == 'native' else guarded if mode == 'guarded' else variant(mode)
         actual = run(p,x)
         assert actual == expected, (mode,i,actual,expected)
         for text in [actual[0][0], actual[1]]:

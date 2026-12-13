@@ -1,0 +1,5 @@
+case,dest,baseline,c_us,baseline_us,speedup,min,max
+all_newlines,bytes,before,320.409,284.688,0.941,0.891,1.14
+one_uniform_block,bytes,before,214.265,282.449,1.219,1.009,1.256
+mixed_tail,bytes,before,11615.609,436.433,0.038,0.033,0.046
+nul,bytes,before,15371.868,1425.712,0.089,0.088,0.098

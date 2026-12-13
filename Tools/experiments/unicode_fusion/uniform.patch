@@ -1,0 +1,13 @@
+--- transform.h
++++ transform.h
+@@ -203,6 +203,10 @@
+ static VEC int
+ json_remainder(Transform *t, const char *src, Py_ssize_t n)
+ {
++    /* Keep the repeated-pair writer for uniform escape runs. */
++    __m512i v = _mm512_loadu_si512(src);
++    if (_mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(*src)) == UINT64_MAX)
++        return long_ascii(t,2,src,n);
+     const uint8_t *p = (const uint8_t *)src;
+     if (!t->out.data) {
+         Py_ssize_t length = n;

@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [active classifiers and clean groups](CLASSIFIER.md) for the implementation, LLVM comparison and paired sweeps.
+
 See [plain ASCII profile](ASCII_PROFILE.md) for the regression analysis and isolated probes.
 
 See [nested JSON and HTML transformations](TRANSFORMS.md) for composing operations over whole programs.

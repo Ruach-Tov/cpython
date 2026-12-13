@@ -1,5 +1,7 @@
 # Plain ASCII regression profile
 
+Historical probes require the source layout at d40e4bc. See [the follow-up](CLASSIFIER.md) for the current implementation.
+
 The dominant cost is classifying the same ordinary bytes on both passes with the full JSON and HTML test. The production experiment at 548b35e remains unchanged. A separate instrumented build tests possible remedies.
 
 ## What was profiled

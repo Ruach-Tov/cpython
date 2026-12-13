@@ -8,10 +8,29 @@ from pack_cases import rules, modes, reference
 
 
 class Packed(unittest.TestCase):
+    def test_remaining(self):
+        # A quote sets HTML, JSON and CSV bits. Only ESC remains.
+        for size in (255,256,257,2047,2048,2049,4096):
+            for offset in (1,63,64,65,127,128,191,192,size-1):
+                text = '"'+('é'*(offset-1))+'\x1b'+'a'*(size-offset-1)
+                self.check('', (text,'x'), rules[:4])
+                self.check('', (text,), rules[:4])
+                self.check('', ('"',text), rules[:4])
+            self.check('', ('"'+'\x9b'*size,'x'), rules[:4])
+            self.check('', ('&'+'x'*63+'\\'+'x'*63+','+'x'*size,), rules[:4])
+            self.check('', ('a'*size+'z','x'), ('', 'az'))
+            for bit in range(8):
+                sets = ['a']*8
+                sets[bit] = '\0'
+                self.check('', ('a'*size+'\0','x'),sets)
+                self.check('', ('a'*size,'x'),sets)
+                sets[bit] = 'xy'
+                self.check('', ('a'*size+'y','x'),sets)
+
     def check(self, sep, fields, sets=rules):
         expected = reference(sep,fields,sets)
         policies = tuple(map(p.policy,sets))
-        for mode in modes:
+        for mode in (*modes, 'probe', 'retire'):
             bits,text = p.pack(policies, mode)(sep,fields)
             self.assertIs(type(text),str)
             self.assertEqual((bits,text),expected,mode)
@@ -86,7 +105,7 @@ class Packed(unittest.TestCase):
                 return S('x')
         q = p.policy('x')
         before = sys.getrefcount(q)
-        for mode in modes:
+        for mode in (*modes, 'probe', 'retire'):
             run = p.pack((q,q),mode)
             self.assertEqual(run('',(Value(0),)),(3,'x'))
             log.clear()

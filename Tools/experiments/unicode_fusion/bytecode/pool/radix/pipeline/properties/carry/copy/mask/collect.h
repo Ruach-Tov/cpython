@@ -4,6 +4,7 @@ typedef struct {
     const unsigned char *table;
     unsigned hits;
     unsigned active;
+    int retire;
 } Checks;
 
 #ifdef VECTOR_COPY
@@ -54,6 +55,8 @@ lookup_blocks(const unsigned char *src, unsigned char *dst, Py_ssize_t n,
     }
     return reduce_flags(flags);
 }
+
+#include "retire/remaining.h"
 #endif
 
 static inline void
@@ -70,8 +73,14 @@ lookup_part(Checks *checks, PyObject *s, PyObject *out, Py_ssize_t pos)
 #ifdef VECTOR_COPY
     if (have_lookup && sk == 1 && dk <= 1 && n >= 64) {
         i = n - n % 64;
-        checks->hits |= lookup_blocks(src, dst ? (unsigned char *)dst + pos : NULL,
-                                      i, checks->table, checks->active & ~checks->hits);
+        unsigned char *target = dst ? (unsigned char *)dst + pos : NULL;
+        if (checks->retire && i >= 256) {
+            checks->hits |= remaining_blocks(src, target, i, checks);
+        }
+        else {
+            checks->hits |= lookup_blocks(src, target, i, checks->table,
+                                          checks->active & ~checks->hits);
+        }
     }
 #endif
     unsigned hits = checks->hits;

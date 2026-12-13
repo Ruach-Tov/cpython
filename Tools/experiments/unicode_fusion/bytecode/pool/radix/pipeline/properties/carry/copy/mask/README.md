@@ -102,3 +102,5 @@ shortcut and ran at 0.59x on early64k. With the shortcut the ratio was
 1.02x. In the main sweeps a single rule on wide text ran at 0.64x and
 0.58x, and two on 16-character text at 0.88x and 0.92x. Keep direct
 scans available. These results do not justify replacing all scans.
+
+[Incremental retirement](retire/README.md) tests removing satisfied rules and specializing the remaining search.

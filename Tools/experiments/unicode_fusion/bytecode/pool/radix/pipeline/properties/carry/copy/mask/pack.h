@@ -1,5 +1,5 @@
 /* Compare strategies with the same conversion, call and result conventions. */
-enum Strategy { COPY_MASK, SCAN_MASK, REPEAT_SCAN, ALPHABET_MASK, AUTO_MASK };
+enum Strategy { COPY_MASK, SCAN_MASK, REPEAT_SCAN, ALPHABET_MASK, AUTO_MASK, PROBE_MASK, RETIRE_MASK };
 
 static PyObject *
 run_pack(PyObject *ctx, PyObject *const *args, Py_ssize_t n)
@@ -15,9 +15,10 @@ run_pack(PyObject *ctx, PyObject *const *args, Py_ssize_t n)
     const unsigned char *table = (const unsigned char *)PyBytes_AS_STRING(PyTuple_GET_ITEM(ctx, 1));
     int mode = (int)PyLong_AsLong(PyTuple_GET_ITEM(ctx, 2));
     Py_ssize_t count = PyTuple_GET_SIZE(policies);
-    Checks checks = {table, 0, (1u << count) - 1};
+    Checks checks = {table, 0, (1u << count) - 1, 0};
     Alphabet a = {0};
-    if (mode == AUTO_MASK) {
+    if (mode >= AUTO_MASK) {
+        checks.retire = mode - AUTO_MASK;
         mode = prefer_copy(args[0], parts) ? COPY_MASK : SCAN_MASK;
     }
     PyObject *result;
@@ -67,16 +68,16 @@ pack(PyObject *self, PyObject *args)
         PyErr_SetString(PyExc_ValueError, "expected tuple of one to eight policies");
         return NULL;
     }
-    static const char *const modes[] = {"copy", "scan", "repeat", "alphabet", "auto"};
+    static const char *const modes[] = {"copy", "scan", "repeat", "alphabet", "auto", "probe", "retire"};
     int mode = 0;
-    while (mode <= AUTO_MASK && strcmp(strategy, modes[mode]) != 0) {
+    while (mode <= RETIRE_MASK && strcmp(strategy, modes[mode]) != 0) {
         mode++;
     }
-    if (mode > AUTO_MASK) {
+    if (mode > RETIRE_MASK) {
         PyErr_SetString(PyExc_ValueError, "unknown policy strategy");
         return NULL;
     }
-    unsigned char table[128] = {0};
+    unsigned char table[136] = {0};
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(policies); i++) {
         PyObject *fn = PyTuple_GET_ITEM(policies, i);
         if (!is_policy(fn)) {
@@ -85,11 +86,14 @@ pack(PyObject *self, PyObject *args)
         }
         Policy p;
         memcpy(&p, PyBytes_AS_STRING(PyCFunction_GET_SELF(fn)), sizeof(p));
+        int single = -1;
         for (int c = 0; c < 128; c++) {
             if (p.reject[c]) {
                 table[c] |= 1u << i;
+                single = single == -1 ? c : 255;
             }
         }
+        table[128+i] = single < 0 ? 255 : single;
     }
     PyObject *ctx = Py_BuildValue("(Oy#i)", policies, (const char *)table,
                                   (Py_ssize_t)sizeof(table), mode);

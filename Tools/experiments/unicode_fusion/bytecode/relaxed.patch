@@ -1,0 +1,12 @@
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -2433,8 +2433,7 @@
+                 s = PyTuple_GET_ITEM(s, 0);
+             }
+             PyObject *part;
+-            if ((PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)
+-                 && (!earlier || _Py_IsImmortal(v)))
++            if ((PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v))
+                 || (s == Py_None && PyUnicode_CheckExact(v))) {
+                 part = Py_NewRef(v);
+             }

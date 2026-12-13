@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [Weave compiler experiment](bytecode/README.md) for compile-time f-string plans, lifetime checks and paired CPython 3.16 runs.
+
 See [the Weave ensemble](ENSEMBLE.md) for pre-bytecode baselines, holdouts and string-lifetime measurements.
 
 See [line and screen probes](SCREENS.md) for six repeatable text rendering workloads.

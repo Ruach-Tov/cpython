@@ -5,8 +5,6 @@ import sys
 from time import process_time_ns
 
 import cave_speedrun as cave
-from _common import cave_prompt
-from common import render, template
 
 
 def capture():
@@ -28,6 +26,9 @@ def capture():
 
 
 def main():
+    from _common import cave_prompt
+    from common import render, template
+
     pairs = capture()
     fmt = '[turn {:03d} | room {:03d}] >>> '
     cases = {

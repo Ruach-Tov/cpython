@@ -1,0 +1,337 @@
+diff --git a/Include/internal/pycore_ceval.h b/Include/internal/pycore_ceval.h
+index 136d28b..e5001b5 100644
+--- a/Include/internal/pycore_ceval.h
++++ b/Include/internal/pycore_ceval.h
+@@ -463,6 +463,9 @@ _Py_CallBuiltinClass_StackRef(
+     _PyStackRef *arguments,
+     int total_args);
+ 
++PyAPI_FUNC(PyObject *)
++_Py_BuildWeave(_PyStackRef *, int, PyObject *);
++
+ PyAPI_FUNC(PyObject *)
+ _Py_BuildString_StackRefSteal(
+     _PyStackRef *arguments,
+diff --git a/Include/internal/pycore_magic_number.h b/Include/internal/pycore_magic_number.h
+index 1c1ad35..65b201f 100644
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@ Known values:
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 3709
++#define PYC_MAGIC_NUMBER 53709  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+diff --git a/Python/bytecodes.c b/Python/bytecodes.c
+index 4d50c3a..d5e771c 100644
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -2424,6 +2424,35 @@ dummy_func(
+             }
+         }
+ 
++        // Keep the original evaluation boundary for every user callback.
++        tier1 inst(WEAVE_FIELD, (value, spec -- result)) {
++            PyObject *v = PyStackRef_AsPyObjectBorrow(value);
++            PyObject *s = PyStackRef_AsPyObjectBorrow(spec);
++            bool earlier = PyTuple_CheckExact(s) && PyTuple_GET_SIZE(s) == 1;
++            if (earlier) {
++                s = PyTuple_GET_ITEM(s, 0);
++            }
++            PyObject *part;
++            if ((PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)
++                 && (!earlier || _Py_IsImmortal(v)))
++                || (s == Py_None && PyUnicode_CheckExact(v))) {
++                part = Py_NewRef(v);
++            }
++            else {
++                part = PyObject_Format(v, s == Py_None ? NULL : s);
++            }
++            DECREF_INPUTS();
++            ERROR_IF(part == NULL);
++            result = PyStackRef_FromPyObjectSteal(part);
++        }
++
++        tier1 inst(BUILD_WEAVE, (fields[oparg], plan -- result)) {
++            PyObject *s = _Py_BuildWeave(fields, oparg, PyStackRef_AsPyObjectBorrow(plan));
++            DECREF_INPUTS();
++            ERROR_IF(s == NULL);
++            result = PyStackRef_FromPyObjectSteal(s);
++        }
++
+         inst(BUILD_STRING, (pieces[oparg] -- str)) {
+             PyObject *str_o = _Py_BuildString_StackRefSteal(pieces, oparg);
+             DEAD(pieces);
+diff --git a/Python/ceval.c b/Python/ceval.c
+index 446e6a8..6be5bc6 100644
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -2,6 +2,7 @@
+ 
+ #include "ceval.h"
+ #include "pycore_long.h"
++#include "pycore_unicodeobject.h"
+ 
+ #ifdef HAVE_PTHREAD_NP_H
+ #  include <pthread_np.h>         // pthread_attr_get_np()
+@@ -891,6 +892,123 @@ _Py_CallBuiltinClass_StackRef(
+     return res;
+ }
+ 
++/* Borrow the immutable tape and the guarded stack operands. No callbacks
++   between sizing and filling the exact Unicode result. */
++PyObject *
++_Py_BuildWeave(_PyStackRef *fields, int count, PyObject *plan)
++{
++    typedef struct {
++        PyObject *text;
++        Py_ssize_t length;
++        unsigned int magnitude;
++        int negative;
++    } Span;
++    Span spans[16];
++    if (!PyTuple_CheckExact(plan) || PyTuple_GET_SIZE(plan) > 16) {
++        goto invalid;
++    }
++    int n = (int)PyTuple_GET_SIZE(plan);
++    if (n == 1 && count == 1) {
++        // A lone field normally returns the exact result of __format__.
++        PyObject *v = PyStackRef_AsPyObjectBorrow(fields[0]);
++        if (PyUnicode_Check(v)) {
++            return Py_NewRef(v);
++        }
++    }
++    int used = 0;
++    Py_ssize_t total = 0;
++    Py_UCS4 maximum = 127;
++    for (int i = 0; i < n; i++) {
++        PyObject *item = PyTuple_GET_ITEM(plan, i);
++        Span *p = &spans[i];
++        if (PyLong_CheckExact(item)) {
++            if (used >= count) {
++                goto invalid;
++            }
++            PyObject *v = PyStackRef_AsPyObjectBorrow(fields[used]);
++            used++;
++            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++                if (!_PyLong_IsCompact((PyLongObject *)item)) {
++                    goto invalid;
++                }
++                int width = (int)_PyLong_CompactValue((PyLongObject *)item);
++                if (width < 0 || width > 64) {
++                    goto invalid;
++                }
++                int x = (int)_PyLong_CompactValue((PyLongObject *)v);
++                p->text = NULL;
++                p->negative = x < 0;
++                p->magnitude = x < 0 ? -x : x;
++                int digits = 1;
++                for (unsigned int m = p->magnitude; m >= 10; m /= 10) {
++                    digits++;
++                }
++                p->length = Py_MAX(width, digits + p->negative);
++            }
++            else if (PyUnicode_Check(v)) {
++                p->text = v;
++            }
++            else {
++                goto invalid;
++            }
++        }
++        else if (PyUnicode_CheckExact(item)) {
++            p->text = item;
++        }
++        else {
++            goto invalid;
++        }
++        if (p->text) {
++            p->length = PyUnicode_GET_LENGTH(p->text);
++            maximum = Py_MAX(maximum, PyUnicode_MAX_CHAR_VALUE(p->text));
++        }
++        if (p->length > PY_SSIZE_T_MAX - total) {
++            PyErr_SetString(PyExc_OverflowError, "weave result too large");
++            return NULL;
++        }
++        total += p->length;
++    }
++    if (used != count) {
++        goto invalid;
++    }
++    PyObject *res = PyUnicode_New(total, maximum);
++    if (!res) {
++        return NULL;
++    }
++    int kind = PyUnicode_KIND(res);
++    void *data = PyUnicode_DATA(res);
++    Py_ssize_t pos = 0;
++    for (int i = 0; i < n; i++) {
++        Span *p = &spans[i];
++        Py_ssize_t end = pos + p->length;
++        if (p->text) {
++            if (kind == PyUnicode_1BYTE_KIND) {
++                memcpy((char *)data + pos, PyUnicode_DATA(p->text), p->length);
++            }
++            else {
++                _PyUnicode_FastCopyCharacters(res, pos, p->text, 0, p->length);
++            }
++        }
++        else {
++            if (p->negative) {
++                PyUnicode_WRITE(kind, data, pos, '-');
++                pos++;
++            }
++            unsigned int m = p->magnitude;
++            for (Py_ssize_t j = end; j > pos; ) {
++                j--;
++                PyUnicode_WRITE(kind, data, j, '0' + m % 10);
++                m /= 10;
++            }
++        }
++        pos = end;
++    }
++    return res;
++invalid:
++    PyErr_SetString(PyExc_SystemError, "invalid Weave plan");
++    return NULL;
++}
++
+ PyObject *
+ _Py_BuildString_StackRefSteal(
+     _PyStackRef *arguments,
+diff --git a/Python/codegen.c b/Python/codegen.c
+index 294bc8e..bd9e2a0 100644
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4335,10 +4335,129 @@ codegen_template_str(compiler *c, expr_ty e)
+     return SUCCESS;
+ }
+ 
++/* A tuple in co_consts is the immutable tape. Literal strings alternate
++   freely with integer fields (minimum sign-inclusive decimal width).
++   Decide eligibility for the whole expression before emitting anything. */
++static int
++weave_width(expr_ty field)
++{
++    if (field->kind != FormattedValue_kind ||
++        field->v.FormattedValue.conversion != -1 ||
++        field->v.FormattedValue.value->kind != Name_kind) {
++        return -1;
++    }
++    expr_ty spec = field->v.FormattedValue.format_spec;
++    if (spec == NULL) {
++        return 0;
++    }
++    if (spec->kind != JoinedStr_kind || asdl_seq_LEN(spec->v.JoinedStr.values) != 1) {
++        return -1;
++    }
++    expr_ty part = asdl_seq_GET(spec->v.JoinedStr.values, 0);
++    if (part->kind != Constant_kind || !PyUnicode_CheckExact(part->v.Constant.value)) {
++        return -1;
++    }
++    PyObject *s = part->v.Constant.value;
++    Py_ssize_t n = PyUnicode_GET_LENGTH(s);
++    if (!PyUnicode_IS_ASCII(s) || n < 1 || n > 4) {
++        return -1;
++    }
++    const Py_UCS1 *p = PyUnicode_1BYTE_DATA(s);
++    if (n == 1 && p[0] == 'd') {
++        return 0;
++    }
++    if (p[0] != '0' || p[n-1] != 'd') {
++        return -1;
++    }
++    int width = 0;
++    for (int i = 1; i < n-1; i++) {
++        if (p[i] < '0' || p[i] > '9') {
++            return -1;
++        }
++        width = width * 10 + p[i] - '0';
++    }
++    return width <= 64 ? width : -1;
++}
++
++static int
++codegen_weave(compiler *c, expr_ty e)
++{
++    asdl_expr_seq *parts = e->v.JoinedStr.values;
++    Py_ssize_t n = asdl_seq_LEN(parts);
++    if (n < 1 || n > 16) {
++        return 0;
++    }
++    int widths[16];
++    int count = 0;
++    for (int i = 0; i < n; i++) {
++        expr_ty part = asdl_seq_GET(parts, i);
++        if (part->kind == Constant_kind && PyUnicode_CheckExact(part->v.Constant.value)) {
++            widths[i] = -1;
++        }
++        else {
++            widths[i] = weave_width(part);
++            if (widths[i] < 0) {
++                return 0;
++            }
++            count++;
++        }
++    }
++    // A single unpadded field already has a direct formatting path.
++    if (!count || (n == 1 && widths[0] <= 1)) {
++        return 0;
++    }
++    int remaining = count;
++    for (int i = 0; i < n; i++) {
++        if (widths[i] < 0) {
++            continue;
++        }
++        expr_ty field = asdl_seq_GET(parts, i);
++        VISIT(c, expr, field->v.FormattedValue.value);
++        expr_ty spec = field->v.FormattedValue.format_spec;
++        PyObject *operand = Py_None;
++        location loc = LOC(field);
++        if (spec) {
++            expr_ty s = asdl_seq_GET(spec->v.JoinedStr.values, 0);
++            operand = s->v.Constant.value;
++            loc = LOC(s);
++        }
++        // Box the spec for non-final fields. A later formatter can
++        // observe the lifetime of an earlier, non-immortal argument.
++        if (--remaining) {
++            ADDOP_LOAD_CONST_NEW(c, loc, PyTuple_Pack(1, operand));
++        }
++        else {
++            ADDOP_LOAD_CONST(c, loc, operand);
++        }
++        ADDOP(c, LOC(field), WEAVE_FIELD);
++    }
++    PyObject *plan = PyTuple_New(n);
++    if (plan == NULL) {
++        return ERROR;
++    }
++    for (int i = 0; i < n; i++) {
++        expr_ty part = asdl_seq_GET(parts, i);
++        PyObject *entry = widths[i] < 0 ? Py_NewRef(part->v.Constant.value)
++                                        : PyLong_FromLong(widths[i]);
++        if (entry == NULL) {
++            Py_DECREF(plan);
++            return ERROR;
++        }
++        PyTuple_SET_ITEM(plan, i, entry);
++    }
++    ADDOP_LOAD_CONST_NEW(c, LOC(e), plan);
++    ADDOP_I(c, LOC(e), BUILD_WEAVE, count);
++    return 1;
++}
++
+ static int
+ codegen_joined_str(compiler *c, expr_ty e)
+ {
+     location loc = LOC(e);
++    int woven = codegen_weave(c, e);
++    if (woven != 0) {
++        return woven < 0 ? ERROR : SUCCESS;
++    }
+     Py_ssize_t value_count = asdl_seq_LEN(e->v.JoinedStr.values);
+     if (value_count > _PY_STACK_USE_GUIDELINE) {
+         _Py_DECLARE_STR(empty, "");

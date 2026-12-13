@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [variable-width SIMD packing](VARIABLE.md) for bounded scratch, exceptional tiles and comparisons with unicode-fusion-v2.
+
 See [SIMD across field boundaries](LANES.md) for grouped classification and replay of 16- and 32-byte slices.
 
 See [single-pass tile sizing](TILE.md) for the removal of span descriptors and key remapping.

@@ -1,0 +1,193 @@
+--- a/Modules/_json.c
++++ b/Modules/_json.c
+@@ -280,7 +280,18 @@
+ 
+ #include "keys.h"
+ 
++/* Per-call state. Only the direct records of a root array write slots. */
+ typedef struct {
++    PyObject *left, *right;
++    int64_t a, b, total;
++    unsigned seen;
++    int failed;
++} SumProducts;
++
++typedef struct {
++    SumProducts *sum;
++    int capture;
++    int64_t integer;
+     KeyMemo keys;
+     PyObject *fields;  /* borrowed immutable selection, or NULL */
+     int depth;
+@@ -1135,6 +1146,10 @@
+     end_idx = PyUnicode_GET_LENGTH(pystr) - 1;
+ 
+     PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
++    SumProducts *row = memo->depth == 1 ? memo->sum : NULL;
++    if (row) {
++        row->seen = 0;
++    }
+     if (memo->discard)
+         rval = Py_NewRef(Py_None);
+     else if (has_pairs_hook)
+@@ -1198,9 +1213,31 @@
+                     goto bail;
+             }
+             int outer = memo->discard;
+-            memo->discard = !keep;
++            if (row && keep) {
++                memo->capture = 1;
++            }
++            memo->discard = !keep || row;
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
+             memo->discard = outer;
++            if (row && keep && val) {
++                /* Only a direct, bounded integer consumes the capture.
++                   A later duplicate replaces the previous operand. */
++                if (memo->capture) {
++                    memo->capture = 0;
++                    row->failed = 1;
++                }
++                else {
++                    if (PyUnicode_Equal(key, row->left)) {
++                        row->a = memo->integer;
++                        row->seen |= 1;
++                    }
++                    if (PyUnicode_Equal(key, row->right)) {
++                        row->b = memo->integer;
++                        row->seen |= 2;
++                    }
++                }
++                keep = 0;
++            }
+             if (val == NULL)
+                 goto bail;
+ 
+@@ -1255,6 +1292,14 @@
+ 
+     *next_idx_ptr = idx + 1;
+ 
++    if (row && !row->failed) {
++        int64_t product;
++        if (row->seen != 3 ||
++            __builtin_mul_overflow(row->a, row->b, &product) ||
++            __builtin_add_overflow(row->total, product, &row->total)) {
++            row->failed = 1;
++        }
++    }
+     if (has_pairs_hook) {
+         PyObject *res = PyObject_CallOneArg(s->object_pairs_hook, rval);
+         Py_DECREF(rval);
+@@ -1305,13 +1350,25 @@
+     if (idx > end_idx || PyUnicode_READ(kind, str, idx) != ']') {
+         while (1) {
+ 
++            if (memo->sum && memo->depth == 0 &&
++                (idx > end_idx || PyUnicode_READ(kind, str, idx) != '{')) {
++                memo->sum->failed = 1;
++            }
+             /* read any JSON term  */
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
+             if (val == NULL)
+                 goto bail;
+ 
+-            if (memo->discard)
++            if (memo->discard) {
+                 Py_DECREF(val);
++                /* Abandon a speculative reduction at a row boundary.
++                   The caller revalidates from the beginning before
++                   performing any Python arithmetic. */
++                if (memo->sum && memo->depth == 0 && memo->sum->failed) {
++                    PyErr_SetNone(PyExc_NotImplementedError);
++                    goto bail;
++                }
++            }
+             else if (_PyList_AppendTakeRef((PyListObject *)rval, val) < 0)
+                 goto bail;
+             idx = next_idx;
+@@ -1404,7 +1461,7 @@
+ }
+ 
+ static PyObject *
+-_match_number_unicode(PyScannerObject *s, int discard, PyObject *pystr, Py_ssize_t start, Py_ssize_t *next_idx_ptr) {
++_match_number_unicode(PyScannerObject *s, ScanPlan *memo, PyObject *pystr, Py_ssize_t start, Py_ssize_t *next_idx_ptr) {
+     /* Read a JSON number from PyUnicode pystr.
+     idx is the index of the first character of the number
+     *next_idx_ptr is a return-by-reference index to the first character after
+@@ -1494,7 +1551,14 @@
+        now established the token type and boundary. Hooks get the original
+        spelling, and large integers retain the digit limit and errors. */
+     /* Retain the integer digit limit and any custom conversions. */
+-    if (discard && ((is_float && s->parse_float == (PyObject *)&PyFloat_Type) ||
++    if (memo->capture && memo->depth == 1 && !is_float &&
++        idx - digits <= 19 && magnitude <= INT64_MAX) {
++        memo->integer = digits == start ? (int64_t)magnitude : -(int64_t)magnitude;
++        *next_idx_ptr = idx;
++        memo->capture = 0;
++        Py_RETURN_NONE;
++    }
++    if (memo->discard && ((is_float && s->parse_float == (PyObject *)&PyFloat_Type) ||
+                     (!is_float && idx - digits <= 19 &&
+                      s->parse_int == (PyObject *)&PyLong_Type))) {
+         *next_idx_ptr = idx;
+@@ -1706,7 +1770,7 @@
+             break;
+     }
+     /* Didn't find a string, object, array, or named constant. Look for a number. */
+-    return _match_number_unicode(s, memo->discard, pystr, idx, next_idx_ptr);
++    return _match_number_unicode(s, memo, pystr, idx, next_idx_ptr);
+ }
+ 
+ static PyObject *
+@@ -1718,9 +1782,10 @@
+     Py_ssize_t idx;
+     Py_ssize_t next_idx = -1;
+     PyObject *fields = NULL;
+-    static char *kwlist[] = {"string", "idx", "_fields", NULL};
+-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|$O:scan_once", kwlist,
+-                                     &pystr, &idx, &fields))
++    PyObject *operands = NULL;
++    static char *kwlist[] = {"string", "idx", "_fields", "_sum_products", NULL};
++    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|$OO:scan_once", kwlist,
++                                     &pystr, &idx, &fields, &operands))
+         return NULL;
+ 
+     if (!PyUnicode_Check(pystr)) {
+@@ -1740,7 +1805,23 @@
+        depth one. A nested array never starts a second projection. */
+     int array = fields && idx >= 0 && idx < PyUnicode_GET_LENGTH(pystr) &&
+                 PyUnicode_READ_CHAR(pystr, idx) == '[';
+-    ScanPlan memo = {.keys.dict = PyDict_New(), .fields = fields, .depth = -array};
++    SumProducts sum = {0};
++    if (operands) {
++        if (!fields || !PyTuple_CheckExact(operands) ||
++            PyTuple_GET_SIZE(operands) != 2 ||
++            !PyUnicode_CheckExact(PyTuple_GET_ITEM(operands, 0)) ||
++            !PyUnicode_CheckExact(PyTuple_GET_ITEM(operands, 1)) ||
++            s->parse_int != (PyObject *)&PyLong_Type ||
++            s->parse_float != (PyObject *)&PyFloat_Type) {
++            PyErr_SetString(PyExc_TypeError, "expected two field names and builtin numbers");
++            return NULL;
++        }
++        sum.left = PyTuple_GET_ITEM(operands, 0);
++        sum.right = PyTuple_GET_ITEM(operands, 1);
++        sum.failed = !array;
++    }
++    ScanPlan memo = {.sum = operands && array ? &sum : NULL,
++                     .discard = operands && array, .keys.dict = PyDict_New(), .fields = fields, .depth = -array};
+     if (memo.keys.dict == NULL) {
+         return NULL;
+     }
+@@ -1750,6 +1831,12 @@
+     Py_DECREF(memo.keys.dict);
+     if (rval == NULL)
+         return NULL;
++    if (operands) {
++        Py_DECREF(rval);
++        rval = sum.failed ? Py_NewRef(Py_NotImplemented) : PyLong_FromInt64(sum.total);
++        if (rval == NULL)
++            return NULL;
++    }
+     return _build_rval_index_tuple(rval, next_idx);
+ }
+ 

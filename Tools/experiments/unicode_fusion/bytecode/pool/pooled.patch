@@ -1,0 +1,340 @@
+--- a/Include/internal/pycore_compile.h
++++ b/Include/internal/pycore_compile.h
+@@ -138,6 +138,7 @@
+                           _PyCompile_CodeUnitMetadata *umd);
+ void _PyCompile_ExitScope(struct _PyCompiler *c);
+ int _PyCompile_SetQualname(struct _PyCompiler *c);
++PyObject *_PyCompile_WeaveCache(struct _PyCompiler *c);
+ Py_ssize_t _PyCompile_AddConst(struct _PyCompiler *c, PyObject *o);
+ _PyInstructionSequence *_PyCompile_InstrSequence(struct _PyCompiler *c);
+ int _PyCompile_StartAnnotationSetup(struct _PyCompiler *c);
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53709  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53710  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Lib/dis.py
++++ b/Lib/dis.py
+@@ -709,6 +709,8 @@
+         return UNKNOWN
+     argval = UNKNOWN
+     if co_consts is not None:
++        if op == opmap["BUILD_WEAVE"]:
++            arg >>= 4
+         argval = co_consts[arg]
+     return argval
+ 
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -2425,28 +2425,32 @@
+         }
+ 
+         // Keep the original evaluation boundary for every user callback.
+-        tier1 inst(WEAVE_FIELD, (value, spec -- result)) {
++        tier1 inst(WEAVE_FIELD, (value -- result)) {
+             PyObject *v = PyStackRef_AsPyObjectBorrow(value);
+-            PyObject *s = PyStackRef_AsPyObjectBorrow(spec);
+-            bool earlier = PyTuple_CheckExact(s) && PyTuple_GET_SIZE(s) == 1;
+-            if (earlier) {
+-                s = PyTuple_GET_ITEM(s, 0);
+-            }
+             PyObject *part;
+-            if ((PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v))
+-                || (s == Py_None && PyUnicode_CheckExact(v))) {
++            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
+                 part = Py_NewRef(v);
+             }
+             else {
+-                part = PyObject_Format(v, s == Py_None ? NULL : s);
++                PyObject *program = GETITEM(FRAME_CO_CONSTS, oparg);
++                if (!PyTuple_CheckExact(program) || PyTuple_GET_SIZE(program) != 2) {
++                    PyErr_SetString(PyExc_SystemError, "invalid Weave field");
++                    part = NULL;
++                }
++                else {
++                    PyObject *s = PyTuple_GET_ITEM(program, 0);
++                    part = s == Py_None && PyUnicode_CheckExact(v)
++                        ? Py_NewRef(v) : PyObject_Format(v, s == Py_None ? NULL : s);
++                }
+             }
+             DECREF_INPUTS();
+             ERROR_IF(part == NULL);
+             result = PyStackRef_FromPyObjectSteal(part);
+         }
+ 
+-        tier1 inst(BUILD_WEAVE, (fields[oparg], plan -- result)) {
+-            PyObject *s = _Py_BuildWeave(fields, oparg, PyStackRef_AsPyObjectBorrow(plan));
++        tier1 inst(BUILD_WEAVE, (fields[(oparg & 15) + 1] -- result)) {
++            PyObject *s = _Py_BuildWeave(fields, (oparg & 15) + 1,
++                                         GETITEM(FRAME_CO_CONSTS, oparg >> 4));
+             DECREF_INPUTS();
+             ERROR_IF(s == NULL);
+             result = PyStackRef_FromPyObjectSteal(s);
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -921,8 +921,9 @@
+     for (int i = 0; i < n; i++) {
+         PyObject *item = PyTuple_GET_ITEM(plan, i);
+         Span *p = &spans[i];
+-        if (PyLong_CheckExact(item)) {
+-            if (used >= count) {
++        if (PyTuple_CheckExact(item) && PyTuple_GET_SIZE(item) == 2) {
++            item = PyTuple_GET_ITEM(item, 1);
++            if (!PyLong_CheckExact(item) || used >= count) {
+                 goto invalid;
+             }
+             PyObject *v = PyStackRef_AsPyObjectBorrow(fields[used]);
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4335,29 +4335,9 @@
+     return SUCCESS;
+ }
+ 
+-/* A tuple in co_consts is the immutable tape. Literal strings alternate
+-   freely with integer fields (minimum sign-inclusive decimal width).
+-   Decide eligibility for the whole expression before emitting anything. */
+ static int
+-weave_width(expr_ty field)
++weave_width(PyObject *s)
+ {
+-    if (field->kind != FormattedValue_kind ||
+-        field->v.FormattedValue.conversion != -1 ||
+-        field->v.FormattedValue.value->kind != Name_kind) {
+-        return -1;
+-    }
+-    expr_ty spec = field->v.FormattedValue.format_spec;
+-    if (spec == NULL) {
+-        return 0;
+-    }
+-    if (spec->kind != JoinedStr_kind || asdl_seq_LEN(spec->v.JoinedStr.values) != 1) {
+-        return -1;
+-    }
+-    expr_ty part = asdl_seq_GET(spec->v.JoinedStr.values, 0);
+-    if (part->kind != Constant_kind || !PyUnicode_CheckExact(part->v.Constant.value)) {
+-        return -1;
+-    }
+-    PyObject *s = part->v.Constant.value;
+     Py_ssize_t n = PyUnicode_GET_LENGTH(s);
+     if (!PyUnicode_IS_ASCII(s) || n < 1 || n > 4) {
+         return -1;
+@@ -4379,6 +4359,53 @@
+     return width <= 64 ? width : -1;
+ }
+ 
++// Borrow from the compiler until all code objects have been assembled.
++// Preserve exact spelling for callbacks, even for equivalent integer widths.
++static int
++weave_program(compiler *c, expr_ty field, PyObject **out)
++{
++    if (field->kind != FormattedValue_kind ||
++        field->v.FormattedValue.conversion != -1 ||
++        field->v.FormattedValue.value->kind != Name_kind) {
++        return 0;
++    }
++    expr_ty spec = field->v.FormattedValue.format_spec;
++    PyObject *key = Py_None;
++    if (spec != NULL) {
++        if (spec->kind != JoinedStr_kind || asdl_seq_LEN(spec->v.JoinedStr.values) != 1) {
++            return 0;
++        }
++        expr_ty part = asdl_seq_GET(spec->v.JoinedStr.values, 0);
++        if (part->kind != Constant_kind || !PyUnicode_CheckExact(part->v.Constant.value)) {
++            return 0;
++        }
++        key = part->v.Constant.value;
++    }
++    PyObject *cache = _PyCompile_WeaveCache(c);
++    if (cache == NULL) {
++        return ERROR;
++    }
++    PyObject *program = PyDict_GetItemWithError(cache, key);
++    if (program == NULL) {
++        if (PyErr_Occurred()) {
++            return ERROR;
++        }
++        int width = key == Py_None ? 0 : weave_width(key);
++        if (width < 0) {
++            return 0;
++        }
++        program = Py_BuildValue("(Oi)", key, width);
++        if (program == NULL) {
++            return ERROR;
++        }
++        int status = PyDict_SetItem(cache, key, program);
++        Py_DECREF(program);
++        RETURN_IF_ERROR(status);
++    }
++    *out = program;
++    return 1;
++}
++
+ static int
+ codegen_weave(compiler *c, expr_ty e)
+ {
+@@ -4387,49 +4414,31 @@
+     if (n < 1 || n > 16) {
+         return 0;
+     }
+-    int widths[16];
++    PyObject *programs[16] = {NULL};
+     int count = 0;
+     for (int i = 0; i < n; i++) {
+         expr_ty part = asdl_seq_GET(parts, i);
+         if (part->kind == Constant_kind && PyUnicode_CheckExact(part->v.Constant.value)) {
+-            widths[i] = -1;
++            continue;
+         }
+-        else {
+-            widths[i] = weave_width(part);
+-            if (widths[i] < 0) {
+-                return 0;
+-            }
+-            count++;
++        int status = weave_program(c, part, &programs[i]);
++        if (status <= 0) {
++            return status;
+         }
++        count++;
+     }
+-    // A single unpadded field already has a direct formatting path.
+-    if (!count || (n == 1 && widths[0] <= 1)) {
++    if (!count || (n == 1 && PyLong_AsLong(PyTuple_GET_ITEM(programs[0], 1)) <= 1)) {
+         return 0;
+     }
+-    int remaining = count;
+     for (int i = 0; i < n; i++) {
+-        if (widths[i] < 0) {
++        if (programs[i] == NULL) {
+             continue;
+         }
+         expr_ty field = asdl_seq_GET(parts, i);
+         VISIT(c, expr, field->v.FormattedValue.value);
+-        expr_ty spec = field->v.FormattedValue.format_spec;
+-        PyObject *operand = Py_None;
+-        location loc = LOC(field);
+-        if (spec) {
+-            expr_ty s = asdl_seq_GET(spec->v.JoinedStr.values, 0);
+-            operand = s->v.Constant.value;
+-            loc = LOC(s);
+-        }
+-        // Box the spec for non-final fields. A later formatter can
+-        // observe the lifetime of an earlier, non-immortal argument.
+-        if (--remaining) {
+-            ADDOP_LOAD_CONST_NEW(c, loc, PyTuple_Pack(1, operand));
+-        }
+-        else {
+-            ADDOP_LOAD_CONST(c, loc, operand);
+-        }
+-        ADDOP(c, LOC(field), WEAVE_FIELD);
++        Py_ssize_t index = _PyCompile_AddConst(c, programs[i]);
++        RETURN_IF_ERROR(index);
++        ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
+     }
+     PyObject *plan = PyTuple_New(n);
+     if (plan == NULL) {
+@@ -4437,16 +4446,18 @@
+     }
+     for (int i = 0; i < n; i++) {
+         expr_ty part = asdl_seq_GET(parts, i);
+-        PyObject *entry = widths[i] < 0 ? Py_NewRef(part->v.Constant.value)
+-                                        : PyLong_FromLong(widths[i]);
+-        if (entry == NULL) {
+-            Py_DECREF(plan);
+-            return ERROR;
+-        }
+-        PyTuple_SET_ITEM(plan, i, entry);
++        PyObject *entry = programs[i] ? programs[i] : part->v.Constant.value;
++        PyTuple_SET_ITEM(plan, i, Py_NewRef(entry));
++    }
++    Py_ssize_t index = _PyCompile_AddConst(c, plan);
++    Py_DECREF(plan);
++    RETURN_IF_ERROR(index);
++    // Static stack analysis needs the field count without reading co_consts.
++    if (index > (INT_MAX >> 4)) {
++        PyErr_SetString(PyExc_OverflowError, "too many Weave constants");
++        return ERROR;
+     }
+-    ADDOP_LOAD_CONST_NEW(c, LOC(e), plan);
+-    ADDOP_I(c, LOC(e), BUILD_WEAVE, count);
++    ADDOP_I(c, LOC(e), BUILD_WEAVE, (index << 4) | (count - 1));
+     return 1;
+ }
+ 
+--- a/Python/compile.c
++++ b/Python/compile.c
+@@ -95,6 +95,7 @@
+ 
+     int c_optimize;              /* optimization level */
+     int c_interactive;           /* true if in interactive mode */
++    PyObject *c_weave_specs;     /* shared across nested compiler units */
+     PyObject *c_const_cache;     /* Python dict holding all constants,
+                                     including names tuple */
+     struct compiler_unit *u;     /* compiler state for current block */
+@@ -162,11 +163,22 @@
+     }
+     Py_XDECREF(c->c_filename);
+     Py_XDECREF(c->c_module);
++    Py_XDECREF(c->c_weave_specs);
+     Py_XDECREF(c->c_const_cache);
+     Py_XDECREF(c->c_stack);
+     PyMem_Free(c);
+ }
+ 
++// Borrowed for the lifetime of this compilation, including nested scopes.
++PyObject *
++_PyCompile_WeaveCache(compiler *c)
++{
++    if (c->c_weave_specs == NULL) {
++        c->c_weave_specs = PyDict_New();
++    }
++    return c->c_weave_specs;
++}
++
+ static compiler*
+ new_compiler(mod_ty mod, PyObject *filename, PyCompilerFlags *pflags,
+              int optimize, PyArena *arena, PyObject *module)
+--- a/Python/flowgraph.c
++++ b/Python/flowgraph.c
+@@ -1308,7 +1308,7 @@
+ static int
+ loads_const(int opcode)
+ {
+-    return OPCODE_HAS_CONST(opcode)
++    return opcode == LOAD_CONST
+         || opcode == LOAD_SMALL_INT
+         || opcode == LOAD_COMMON_CONSTANT;
+ }
+@@ -3367,6 +3367,9 @@
+             int opcode = b->b_instr[i].i_opcode;
+             if (OPCODE_HAS_CONST(opcode)) {
+                 int index = b->b_instr[i].i_oparg;
++                if (opcode == BUILD_WEAVE) {
++                    index >>= 4;
++                }
+                 index_map[index] = index;
+             }
+         }
+@@ -3422,9 +3425,16 @@
+             int opcode = b->b_instr[i].i_opcode;
+             if (OPCODE_HAS_CONST(opcode)) {
+                 int index = b->b_instr[i].i_oparg;
++                if (opcode == BUILD_WEAVE) {
++                    index >>= 4;
++                }
+                 assert(reverse_index_map[index] >= 0);
+                 assert(reverse_index_map[index] < n_used_consts);
+-                b->b_instr[i].i_oparg = (int)reverse_index_map[index];
++                int mapped = (int)reverse_index_map[index];
++                if (opcode == BUILD_WEAVE) {
++                    mapped = (mapped << 4) | (b->b_instr[i].i_oparg & 15);
++                }
++                b->b_instr[i].i_oparg = mapped;
+             }
+         }
+     }

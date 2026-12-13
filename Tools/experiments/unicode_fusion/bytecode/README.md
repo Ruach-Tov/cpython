@@ -5,6 +5,8 @@ an extension. Apply [relaxed.patch](relaxed.patch) afterwards for the
 temporary-reference variant. These are isolated experiments against
 weave-baseline-v1 (061e71b). The branch's normal interpreter remains unchanged.
 See [build and reproduction instructions](BUILD.md).
+The [pooled field experiment](pool/README.md) adds shared format programs
+and direct constant operands on top of the temporary-reference variant.
 
 ## Execution model
 

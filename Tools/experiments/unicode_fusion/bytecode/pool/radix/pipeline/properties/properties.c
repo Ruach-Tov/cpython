@@ -307,8 +307,10 @@ prove(PyObject *self, PyObject *args)
 }
 
 #include "carry/copy/fuse.h"
+#include "carry/copy/mask/pack.h"
 
 static PyMethodDef methods[] = {
+    {"pack", pack, METH_VARARGS, "Compile up to eight ASCII policies into one join classifier."},
     {"fused", _PyCFunction_CAST(fused), METH_FASTCALL, "Copy and collect ASCII membership."},
     {"one_policy", _PyCFunction_CAST(one_policy), METH_FASTCALL, "Return (clean, output) for one compiled policy."},
     {"adaptive", _PyCFunction_CAST(adaptive), METH_FASTCALL, "Choose fusion or join then scan for one policy."},

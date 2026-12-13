@@ -141,10 +141,16 @@ collect_part(Alphabet *a, PyObject *s, PyObject *out, Py_ssize_t pos, int vector
     }
 }
 
+#include "mask/collect.h"
+
 static inline void
 emit_part(Alphabet *a, PyObject *s, PyObject *out, Py_ssize_t pos, int vector,
-          const Policy *test, int *ok)
+          const Policy *test, int *ok, Checks *checks)
 {
+    if (checks) {
+        lookup_part(checks, s, out, pos);
+        return;
+    }
 #ifdef VECTOR_COPY
     if (test && have_lookup && PyUnicode_KIND(out) == 1 && PyUnicode_GET_LENGTH(s) >= 64) {
         *ok &= copy_clean(PyUnicode_1BYTE_DATA(s), PyUnicode_1BYTE_DATA(out)+pos,
@@ -157,7 +163,7 @@ emit_part(Alphabet *a, PyObject *s, PyObject *out, Py_ssize_t pos, int vector,
 
 static PyObject *
 copy_join(PyObject *sep, PyObject *parts, Alphabet *a, int vector,
-          const Policy *test, int *ok)
+          const Policy *test, int *ok, Checks *checks)
 {
     Py_ssize_t count = PyTuple_GET_SIZE(parts);
     Py_ssize_t gap = PyUnicode_GET_LENGTH(sep);
@@ -180,7 +186,10 @@ copy_join(PyObject *sep, PyObject *parts, Alphabet *a, int vector,
     }
     if (count <= 1 || !length) {
         PyObject *s = count ? Py_NewRef(PyTuple_GET_ITEM(parts, 0)) : PyUnicode_New(0, 0);
-        if (s) {
+        if (s && checks) {
+            lookup_part(checks, s, NULL, 0);
+        }
+        else if (s) {
             collect_part(a, s, NULL, 0, vector);
         }
         return s;
@@ -192,11 +201,11 @@ copy_join(PyObject *sep, PyObject *parts, Alphabet *a, int vector,
     Py_ssize_t pos = 0;
     for (Py_ssize_t i = 0; i < count; i++) {
         if (i && gap) {
-            emit_part(a, sep, out, pos, vector, test, ok);
+            emit_part(a, sep, out, pos, vector, test, ok, checks);
             pos += gap;
         }
         PyObject *s = PyTuple_GET_ITEM(parts, i);
-        emit_part(a, s, out, pos, vector, test, ok);
+        emit_part(a, s, out, pos, vector, test, ok, checks);
         pos += PyUnicode_GET_LENGTH(s);
     }
     assert(pos == length);
@@ -228,6 +237,33 @@ prefer_copy(PyObject *sep, PyObject *parts)
     return 0;
 }
 
+static PyObject *
+string_parts(PyObject *fields)
+{
+    Py_ssize_t count = PyTuple_GET_SIZE(fields);
+    PyObject *parts = PyTuple_New(count);
+    if (!parts) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *s = PyObject_Str(PyTuple_GET_ITEM(fields, i));
+        if (!s) {
+            Py_DECREF(parts);
+            return NULL;
+        }
+        /* Match join's exact string result even for a one-element subclass. */
+        if (!PyUnicode_CheckExact(s)) {
+            Py_SETREF(s, PyUnicode_FromObject(s));
+            if (!s) {
+                Py_DECREF(parts);
+                return NULL;
+            }
+        }
+        PyTuple_SET_ITEM(parts, i, s);
+    }
+    return parts;
+}
+
 enum CopyMode { FUSE, SEPARATE, PORTABLE, ONE_POLICY, ADAPTIVE };
 
 static PyObject *
@@ -246,26 +282,9 @@ completed(PyObject *const *args, Py_ssize_t n, enum CopyMode mode)
     if (!valid_inputs(args, n)) {
         return NULL;
     }
-    Py_ssize_t count = PyTuple_GET_SIZE(args[1]);
-    PyObject *parts = PyTuple_New(count);
+    PyObject *parts = string_parts(args[1]);
     if (!parts) {
         return NULL;
-    }
-    for (Py_ssize_t i = 0; i < count; i++) {
-        PyObject *s = PyObject_Str(PyTuple_GET_ITEM(args[1], i));
-        if (!s) {
-            Py_DECREF(parts);
-            return NULL;
-        }
-        /* Match join's exact string result even for a one-element subclass. */
-        if (!PyUnicode_CheckExact(s)) {
-            Py_SETREF(s, PyUnicode_FromObject(s));
-            if (!s) {
-                Py_DECREF(parts);
-                return NULL;
-            }
-        }
-        PyTuple_SET_ITEM(parts, i, s);
     }
     Alphabet a = {0};
     PyObject *result;
@@ -290,7 +309,7 @@ completed(PyObject *const *args, Py_ssize_t n, enum CopyMode mode)
     }
     else {
         result = copy_join(args[0], parts, &a, mode != PORTABLE,
-                           mode == ONE_POLICY ? &p : NULL, &ok);
+                           mode == ONE_POLICY ? &p : NULL, &ok, NULL);
     }
     Py_DECREF(parts);
     if (!result) {

@@ -1,5 +1,7 @@
 # Weave slice parsing and integer rendering
 
+The [input ensemble](inputs/README.md) adds profiling, an amortization printer and an optional implicit-decimal patch.
+
 For the current cache-free build and full comparison see [the ensemble rerun](ensemble/README.md). The results below preserve the earlier cache experiments.
 
 These experiments extend the [indexed compiler](../subscript/README.md).

@@ -1,0 +1,399 @@
+case,n,file,function,first,second,count
+integer,4096,ensemble.py,development.<locals>.<lambda>,FORMAT_WITH_SPEC,,4096
+integer,4096,ensemble.py,development.<locals>.<lambda>,encode,,4096
+integer,4096,ensemble.py,development.<locals>.<lambda>,FORMAT_WITH_SPEC,encode,4096
+prompt,727,ensemble.py,development.<locals>.prompt,FORMAT_WITH_SPEC,,1454
+prompt,727,ensemble.py,development.<locals>.prompt,BUILD_STRING,,727
+prompt,727,ensemble.py,development.<locals>.prompt,encode,,727
+prompt,727,ensemble.py,development.<locals>.prompt,FORMAT_WITH_SPEC,FORMAT_WITH_SPEC,727
+prompt,727,ensemble.py,development.<locals>.prompt,FORMAT_WITH_SPEC,BUILD_STRING,727
+prompt,727,ensemble.py,development.<locals>.prompt,BUILD_STRING,encode,727
+cave_long,1,data.py,parse,lstrip,,4470
+cave_long,1,data.py,parse,isdigit,,4470
+cave_long,1,data.py,parse,int,,3253
+cave_long,1,data.py,parse,strip,,1795
+cave_long,1,data.py,parse,split,,1795
+cave_long,1,game.py,Game.write,str,,1308
+cave_long,1,game.py,Game.write,upper,,1308
+cave_long,1,prompt.py,ReprTriggeredPhrase.__repr__,rstrip,,723
+cave_long,1,data.py,section1,startswith,,300
+cave_long,1,data.py,section4,lower,,295
+cave_long,1,inspect.py,getsourcefile.<locals>.<genexpr>,endswith,,224
+cave_long,1,data.py,section5,startswith,,96
+cave_long,1,inspect.py,getsourcefile,endswith,,32
+cave_long,1,game.py,Game.move_dwarves,format,,21
+cave_long,1,game.py,Game.i_score,format,,10
+cave_long,1,<frozen posixpath>,join,startswith,,7
+cave_long,1,<frozen posixpath>,join,endswith,,7
+cave_long,1,<frozen posixpath>,abspath,startswith,,6
+cave_long,1,game.py,Game.score_and_exit,format,,6
+cave_long,1,inspect.py,findsource,endswith,,4
+cave_long,1,<frozen linecache>,_source_unavailable,startswith,,4
+cave_long,1,inspect.py,findsource,startswith,,2
+cave_long,1,<frozen linecache>,_source_unavailable,endswith,,2
+cave_long,1,<frozen posixpath>,dirname,rfind,,1
+cave_long,1,<frozen posixpath>,dirname,rstrip,,1
+cave_long,1,game.py,Game.ask_verb_what,format,,1
+cave_long,1,game.py,Game.i_see_no,format,,1
+cave_long,1,game.py,Game.t_say,format,,1
+cave_long,1,data.py,parse,lstrip,isdigit,4470
+cave_long,1,data.py,parse,isdigit,int,3241
+cave_long,1,data.py,parse,int,lstrip,2629
+cave_long,1,data.py,parse,strip,split,1795
+cave_long,1,data.py,parse,split,lstrip,1795
+cave_long,1,game.py,Game.write,str,upper,1308
+cave_long,1,data.py,parse,isdigit,strip,1183
+cave_long,1,data.py,parse,int,strip,612
+cave_long,1,data.py,parse,isdigit,lstrip,46
+cave_long,1,data.py,parse,int,int,11
+cave_long,1,game.py,Game.move_dwarves,format,format,9
+cave_long,1,<frozen posixpath>,join,startswith,endswith,7
+cave_long,1,game.py,Game.score_and_exit,format,format,4
+cave_long,1,inspect.py,findsource,startswith,endswith,2
+cave_long,1,inspect.py,findsource,endswith,endswith,2
+cave_long,1,<frozen linecache>,_source_unavailable,startswith,endswith,2
+cave_long,1,<frozen linecache>,_source_unavailable,endswith,startswith,2
+cave_long,1,<frozen posixpath>,dirname,rfind,rstrip,1
+cave_perfect,1,data.py,parse,lstrip,,4470
+cave_perfect,1,data.py,parse,isdigit,,4470
+cave_perfect,1,data.py,parse,int,,3253
+cave_perfect,1,data.py,parse,strip,,1795
+cave_perfect,1,data.py,parse,split,,1795
+cave_perfect,1,game.py,Game.write,str,,456
+cave_perfect,1,game.py,Game.write,upper,,456
+cave_perfect,1,data.py,section1,startswith,,300
+cave_perfect,1,data.py,section4,lower,,295
+cave_perfect,1,prompt.py,ReprTriggeredPhrase.__repr__,rstrip,,268
+cave_perfect,1,inspect.py,getsourcefile.<locals>.<genexpr>,endswith,,112
+cave_perfect,1,data.py,section5,startswith,,96
+cave_perfect,1,inspect.py,getsourcefile,endswith,,16
+cave_perfect,1,<frozen posixpath>,join,startswith,,4
+cave_perfect,1,<frozen posixpath>,join,endswith,,4
+cave_perfect,1,<frozen posixpath>,abspath,startswith,,3
+cave_perfect,1,inspect.py,findsource,endswith,,2
+cave_perfect,1,<frozen linecache>,_source_unavailable,startswith,,2
+cave_perfect,1,game.py,Game.score_and_exit,format,,2
+cave_perfect,1,<frozen posixpath>,dirname,rfind,,1
+cave_perfect,1,<frozen posixpath>,dirname,rstrip,,1
+cave_perfect,1,inspect.py,findsource,startswith,,1
+cave_perfect,1,<frozen linecache>,_source_unavailable,endswith,,1
+cave_perfect,1,data.py,parse,lstrip,isdigit,4470
+cave_perfect,1,data.py,parse,isdigit,int,3241
+cave_perfect,1,data.py,parse,int,lstrip,2629
+cave_perfect,1,data.py,parse,strip,split,1795
+cave_perfect,1,data.py,parse,split,lstrip,1795
+cave_perfect,1,data.py,parse,isdigit,strip,1183
+cave_perfect,1,data.py,parse,int,strip,612
+cave_perfect,1,game.py,Game.write,str,upper,456
+cave_perfect,1,data.py,parse,isdigit,lstrip,46
+cave_perfect,1,data.py,parse,int,int,11
+cave_perfect,1,<frozen posixpath>,join,startswith,endswith,4
+cave_perfect,1,<frozen posixpath>,dirname,rfind,rstrip,1
+cave_perfect,1,inspect.py,findsource,startswith,endswith,1
+cave_perfect,1,inspect.py,findsource,endswith,endswith,1
+cave_perfect,1,<frozen linecache>,_source_unavailable,startswith,endswith,1
+cave_perfect,1,<frozen linecache>,_source_unavailable,endswith,startswith,1
+cave_perfect,1,game.py,Game.score_and_exit,format,format,1
+tqdm,128,std.py,tqdm.format_meter,FORMAT_SIMPLE,,768
+tqdm,128,std.py,tqdm.format_interval,FORMAT_WITH_SPEC,,512
+tqdm,128,std.py,tqdm.format_meter,FORMAT_WITH_SPEC,,384
+tqdm,128,std.py,tqdm.format_meter,str,,384
+tqdm,128,std.py,tqdm.format_interval,int,,256
+tqdm,128,std.py,tqdm.format_interval,FORMAT_SIMPLE,,256
+tqdm,128,std.py,tqdm.format_interval,BUILD_STRING,,256
+tqdm,128,std.py,tqdm.format_meter,BUILD_STRING,,256
+tqdm,128,std.py,tqdm.format_meter,format,,256
+tqdm,128,utils.py,_text_width,str,,256
+tqdm,128,std.py,Bar.__format__,int,,128
+tqdm,128,ensemble.py,development.<locals>.<lambda>,encode,,128
+tqdm,128,std.py,tqdm.format_meter,FORMAT_SIMPLE,FORMAT_SIMPLE,640
+tqdm,128,std.py,tqdm.format_interval,int,FORMAT_SIMPLE,256
+tqdm,128,std.py,tqdm.format_interval,FORMAT_SIMPLE,FORMAT_WITH_SPEC,256
+tqdm,128,std.py,tqdm.format_interval,FORMAT_WITH_SPEC,FORMAT_WITH_SPEC,256
+tqdm,128,std.py,tqdm.format_interval,FORMAT_WITH_SPEC,BUILD_STRING,256
+tqdm,128,std.py,tqdm.format_meter,FORMAT_WITH_SPEC,FORMAT_WITH_SPEC,128
+tqdm,128,std.py,tqdm.format_meter,FORMAT_WITH_SPEC,str,128
+tqdm,128,std.py,tqdm.format_meter,str,str,128
+tqdm,128,std.py,tqdm.format_meter,str,FORMAT_SIMPLE,128
+tqdm,128,std.py,tqdm.format_meter,FORMAT_SIMPLE,BUILD_STRING,128
+tqdm,128,std.py,tqdm.format_meter,BUILD_STRING,FORMAT_WITH_SPEC,128
+tqdm,128,std.py,tqdm.format_meter,FORMAT_WITH_SPEC,BUILD_STRING,128
+tqdm,128,std.py,tqdm.format_meter,BUILD_STRING,format,128
+tqdm,128,std.py,tqdm.format_meter,format,str,128
+tqdm,128,std.py,tqdm.format_meter,str,format,128
+figlet,16,__init__.py,FigletBuilder.updateSmushedCharInLeftBuffer,join,,1320
+figlet,16,__init__.py,FigletBuilder.smushAmount,rstrip,,708
+figlet,16,__init__.py,FigletBuilder.smushAmount,lstrip,,708
+figlet,16,screen_probe.py,workloads.<locals>.<lambda>,str,,16
+figlet,16,__init__.py,FigletBuilder.replaceHardblanks,join,,16
+figlet,16,__init__.py,FigletBuilder.replaceHardblanks,replace,,16
+figlet,16,ensemble.py,development.<locals>.<lambda>,encode,,16
+figlet,16,__init__.py,FigletBuilder.smushAmount,rstrip,lstrip,708
+figlet,16,__init__.py,FigletBuilder.smushAmount,lstrip,rstrip,590
+figlet,16,__init__.py,FigletBuilder.replaceHardblanks,join,replace,16
+chart,16,__init__.py,plot.<locals>.scaled,int,,2160
+chart,16,__init__.py,plot,join,,368
+chart,16,__init__.py,plot,format,,352
+chart,16,__init__.py,plot,rstrip,,352
+chart,16,__init__.py,plot,int,,32
+chart,16,ensemble.py,development.<locals>.<lambda>,encode,,16
+chart,16,__init__.py,plot,join,rstrip,352
+chart,16,__init__.py,plot,rstrip,join,352
+chart,16,__init__.py,plot,format,format,336
+chart,16,__init__.py,plot,int,int,16
+chart,16,__init__.py,plot,int,format,16
+chart,16,__init__.py,plot,format,join,16
+braille,16,_canvas.py,Canvas.line,int,,11292
+braille,16,_canvas.py,Canvas._transform_x,int,,3296
+braille,16,_canvas.py,Canvas._transform_y,int,,3296
+braille,16,<frozen importlib._bootstrap_external>,_path_join,rstrip,,2560
+braille,16,<frozen importlib._bootstrap_external>,_path_join,join,,1280
+braille,16,_input_formatter.py,_numpy_to_native,str,,896
+braille,16,_input_formatter.py,_float_formatter,int,,448
+braille,16,_input_formatter.py,_float_formatter,format,,448
+braille,16,_canvas.py,Canvas.plot.<locals>.<genexpr>,join,,320
+braille,16,<frozen importlib._bootstrap_external>,FileFinder.find_spec,rpartition,,160
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,FORMAT_SIMPLE,,32
+braille,16,_figure.py,Figure.show,join,,32
+braille,16,<frozen importlib._bootstrap>,_resolve_parents,split,,16
+braille,16,<frozen importlib._bootstrap>,_resolve_parents,rpartition,,16
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,rpartition,,16
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,BUILD_STRING,,16
+braille,16,_canvas.py,Canvas.plot,join,,16
+braille,16,_figure.py,Figure._y_axis,FORMAT_SIMPLE,,16
+braille,16,_figure.py,Figure._y_axis,BUILD_STRING,,16
+braille,16,_figure.py,Figure.show,split,,16
+braille,16,_figure.py,Figure._x_axis,join,,16
+braille,16,ensemble.py,development.<locals>.<lambda>,encode,,16
+braille,16,_canvas.py,Canvas.line,int,int,10270
+braille,16,<frozen importlib._bootstrap_external>,_path_join,rstrip,rstrip,1280
+braille,16,<frozen importlib._bootstrap_external>,_path_join,rstrip,join,1280
+braille,16,_input_formatter.py,_numpy_to_native,str,str,448
+braille,16,_input_formatter.py,_float_formatter,int,format,448
+braille,16,<frozen importlib._bootstrap>,_resolve_parents,split,rpartition,16
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,rpartition,FORMAT_SIMPLE,16
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,FORMAT_SIMPLE,FORMAT_SIMPLE,16
+braille,16,<frozen importlib._bootstrap>,_find_and_load_unlocked,FORMAT_SIMPLE,BUILD_STRING,16
+braille,16,_figure.py,Figure._y_axis,FORMAT_SIMPLE,BUILD_STRING,16
+braille,16,_figure.py,Figure.show,split,join,16
+braille,16,_figure.py,Figure.show,join,join,16
+fire,16,screen.py,_AbstractCanvas.print_at,str,,11433
+fire,16,screen.py,_DoubleBuffer.plain_image,join,,384
+fire,16,screen_probe.py,workloads.<locals>.<lambda>,join,,16
+fire,16,ensemble.py,development.<locals>.<lambda>,encode,,16
+fire,16,screen.py,_DoubleBuffer.plain_image,join,join,368
+matrix,64,colorterm.py,_color,FORMAT_SIMPLE,,26260
+matrix,64,colorterm.py,_hex_to_int,int,,19695
+matrix,64,animation.py,CharacterVisual.format_symbol,FORMAT_SIMPLE,,19695
+matrix,64,colorterm.py,_hex_to_int,strip,,6565
+matrix,64,colorterm.py,_color,BUILD_STRING,,6565
+matrix,64,animation.py,CharacterVisual.format_symbol,BUILD_STRING,,6565
+matrix,64,terminal.py,Terminal._update_terminal_state,join,,1536
+matrix,64,animation.py,Animation.adjust_color_brightness,int,,342
+matrix,64,animation.py,Animation.adjust_color_brightness,FORMAT_WITH_SPEC,,171
+matrix,64,terminal.py,Terminal.get_formatted_output_string,join,,64
+matrix,64,ensemble.py,development.<locals>.<lambda>,encode,,64
+matrix,64,animation.py,Animation.adjust_color_brightness,BUILD_STRING,,57
+matrix,64,graphics.py,Color.__init__,strip,,57
+matrix,64,hexterm.py,is_valid_color,lstrip,,57
+matrix,64,hexterm.py,is_valid_color,strip,,57
+matrix,64,hexterm.py,is_valid_color,int,,57
+matrix,64,colorterm.py,_color,FORMAT_SIMPLE,FORMAT_SIMPLE,19695
+matrix,64,colorterm.py,_hex_to_int,int,int,13130
+matrix,64,animation.py,CharacterVisual.format_symbol,FORMAT_SIMPLE,FORMAT_SIMPLE,13130
+matrix,64,colorterm.py,_hex_to_int,strip,int,6565
+matrix,64,colorterm.py,_color,FORMAT_SIMPLE,BUILD_STRING,6565
+matrix,64,animation.py,CharacterVisual.format_symbol,FORMAT_SIMPLE,BUILD_STRING,6565
+matrix,64,terminal.py,Terminal._update_terminal_state,join,join,1472
+matrix,64,animation.py,Animation.adjust_color_brightness,int,int,171
+matrix,64,animation.py,Animation.adjust_color_brightness,int,FORMAT_WITH_SPEC,171
+matrix,64,animation.py,Animation.adjust_color_brightness,FORMAT_WITH_SPEC,int,114
+matrix,64,animation.py,Animation.adjust_color_brightness,FORMAT_WITH_SPEC,BUILD_STRING,57
+matrix,64,hexterm.py,is_valid_color,lstrip,strip,57
+matrix,64,hexterm.py,is_valid_color,strip,int,57
+json_records,8,encoder.py,JSONEncoder.encode,join,,8
+json_records,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_newlines,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_newline_field,8,encoder.py,JSONEncoder.encode,join,,8
+json_newline_field,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_emoji_field,8,encoder.py,JSONEncoder.encode,join,,8
+json_emoji_field,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_emoji,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_large_first,8,encoder.py,JSONEncoder.encode,join,,8
+json_large_first,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_empty_dict,2048,encoder.py,JSONEncoder.encode,join,,2048
+json_empty_dict,2048,ensemble.py,development.<locals>.<lambda>,encode,,2048
+json_empty_list,2048,encoder.py,JSONEncoder.encode,join,,2048
+json_empty_list,2048,ensemble.py,development.<locals>.<lambda>,encode,,2048
+json_empty_tuple,2048,encoder.py,JSONEncoder.encode,join,,2048
+json_empty_tuple,2048,ensemble.py,development.<locals>.<lambda>,encode,,2048
+json_shared,8,encoder.py,JSONEncoder.encode,join,,8
+json_shared,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+json_distinct,8,encoder.py,JSONEncoder.encode,join,,8
+json_distinct,8,ensemble.py,development.<locals>.<lambda>,encode,,8
+strings,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,,16384
+strings,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,,8192
+strings,8192,measure.py,cases.<locals>.<lambda>,encode,,8192
+strings,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,FORMAT_SIMPLE,8192
+strings,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,BUILD_STRING,8192
+strings,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,encode,8192
+one,8192,measure.py,cases.<locals>.<lambda>,FORMAT_WITH_SPEC,,8192
+one,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,,8192
+one,8192,measure.py,cases.<locals>.<lambda>,encode,,8192
+one,8192,measure.py,cases.<locals>.<lambda>,FORMAT_WITH_SPEC,BUILD_STRING,8192
+one,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,encode,8192
+default,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,,8192
+default,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,,8192
+default,8192,measure.py,cases.<locals>.<lambda>,encode,,8192
+default,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,BUILD_STRING,8192
+default,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,encode,8192
+float,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,,8191
+float,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,,8191
+float,8192,measure.py,cases.<locals>.<lambda>,encode,,8191
+float,8192,measure.py,cases.<locals>.<lambda>,FORMAT_SIMPLE,BUILD_STRING,8191
+float,8192,measure.py,cases.<locals>.<lambda>,BUILD_STRING,encode,8191
+logging,256,__init__.py,LogRecord.getMessage,str,,256
+logging,256,__init__.py,PercentStyle.usesTime,find,,256
+logging,256,ensemble.py,holdouts.<locals>.log,encode,,256
+ipython,16,pretty.py,_repr_pprint,splitlines,,816
+ipython,16,ensemble.py,holdouts.<locals>.<lambda>,encode,,16
+jinja,32,_native.py,_escape_inner,replace,,8640
+jinja,32,__init__.py,escape,str,,1152
+jinja,32,environment.py,Template.render,join,,32
+jinja,32,ensemble.py,holdouts.<locals>.<lambda>,encode,,32
+jinja,32,_native.py,_escape_inner,replace,replace,6912
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,splitlines,,2592
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,rstrip,,2592
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,endswith,,2592
+pygments,16,console.py,ansiformat,join,,1536
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,replace,,32
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,startswith,,16
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,strip,,16
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,endswith,,16
+pygments,16,ensemble.py,holdouts.<locals>.<lambda>,encode,,16
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,splitlines,rstrip,2592
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,rstrip,endswith,2592
+pygments,16,terminal.py,TerminalFormatter.format_unencoded,endswith,splitlines,2576
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,startswith,replace,16
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,replace,replace,16
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,replace,strip,16
+pygments,16,lexer.py,Lexer._preprocess_lexer_input,strip,endswith,16
+rich,8,control.py,strip_control_codes,translate,,2736
+rich,8,<frozen importlib._bootstrap>,ModuleSpec.parent,rpartition,,1370
+rich,8,segment.py,Segment.split_and_crop_lines,partition,,1088
+rich,8,_wrap.py,divide_line,rstrip,,600
+rich,8,text.py,Text.__rich_measure__,splitlines,,456
+rich,8,text.py,Text.__rich_measure__,split,,456
+rich,8,text.py,Text.wrap,str,,456
+rich,8,text.py,Text.plain,join,,456
+rich,8,padding.py,Padding.__rich_console__,FORMAT_SIMPLE,,456
+rich,8,text.py,Text.truncate,FORMAT_SIMPLE,,320
+rich,8,text.py,Text.truncate,BUILD_STRING,,160
+rich,8,table.py,Table._render,strip,,152
+rich,8,style.py,Style.render,FORMAT_SIMPLE,,144
+rich,8,style.py,Style.render,BUILD_STRING,,72
+rich,8,<frozen importlib._bootstrap_external>,_path_join,rstrip,,34
+rich,8,<frozen os>,_create_environ_mapping.<locals>.encode,encode,,17
+rich,8,console.py,Console.is_dumb_terminal,lower,,16
+rich,8,<frozen importlib._bootstrap_external>,_path_join,join,,16
+rich,8,console.py,Console._render_buffer,join,,16
+rich,8,console.py,Console.encoding,lower,,8
+rich,8,console.py,ConsoleOptions.ascii_only,startswith,,8
+rich,8,box.py,Box.get_top,join,,8
+rich,8,box.py,Box.get_row,join,,8
+rich,8,box.py,Box.get_bottom,join,,8
+rich,8,style.py,Style._make_ansi_codes,join,,8
+rich,8,ensemble.py,holdouts.<locals>.rich,encode,,8
+rich,8,<frozen importlib._bootstrap_external>,_pack_uint32,int,,6
+rich,8,<frozen importlib._bootstrap>,_find_and_load_unlocked,rpartition,,4
+rich,8,<frozen importlib._bootstrap_external>,_path_isabs,startswith,,4
+rich,8,<frozen importlib._bootstrap_external>,_path_split.<locals>.<genexpr>,rfind,,4
+rich,8,<frozen importlib._bootstrap_external>,FileLoader.get_data,str,,4
+rich,8,<frozen importlib._bootstrap_external>,_write_atomic,FORMAT_SIMPLE,,4
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,split,,2
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,rpartition,,2
+rich,8,<frozen importlib._bootstrap_external>,FileFinder.find_spec,rpartition,,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,rpartition,,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,join,,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,str,,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,lstrip,,2
+rich,8,<frozen importlib._bootstrap_external>,SourceLoader.get_code,int,,2
+rich,8,<frozen importlib._bootstrap_external>,_write_atomic,BUILD_STRING,,2
+rich,8,<frozen importlib._bootstrap>,_resolve_name,FORMAT_SIMPLE,,2
+rich,8,style.py,Style.parse,strip,,1
+rich,8,__init__.py,_parse_version,split,,1
+rich,8,__init__.py,_parse_version,FORMAT_SIMPLE,,1
+rich,8,__init__.py,_parse_version,BUILD_STRING,,1
+rich,8,__init__.py,load,replace,,1
+rich,8,__init__.py,load,FORMAT_SIMPLE,,1
+rich,8,__init__.py,load,BUILD_STRING,,1
+rich,8,__init__.py,import_module,startswith,,1
+rich,8,<frozen importlib._bootstrap>,_resolve_name,rsplit,,1
+rich,8,<frozen importlib._bootstrap>,_resolve_name,BUILD_STRING,,1
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,join,,1
+rich,8,text.py,Text.__rich_measure__,splitlines,split,456
+rich,8,text.py,Text.truncate,FORMAT_SIMPLE,FORMAT_SIMPLE,160
+rich,8,text.py,Text.truncate,FORMAT_SIMPLE,BUILD_STRING,160
+rich,8,_wrap.py,divide_line,rstrip,rstrip,144
+rich,8,style.py,Style.render,FORMAT_SIMPLE,FORMAT_SIMPLE,72
+rich,8,style.py,Style.render,FORMAT_SIMPLE,BUILD_STRING,72
+rich,8,<frozen importlib._bootstrap_external>,_path_join,rstrip,rstrip,18
+rich,8,<frozen importlib._bootstrap_external>,_path_join,rstrip,join,16
+rich,8,<frozen importlib._bootstrap>,_find_and_load_unlocked,rpartition,rpartition,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,rpartition,join,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,join,str,2
+rich,8,<frozen importlib._bootstrap_external>,cache_from_source,str,lstrip,2
+rich,8,<frozen importlib._bootstrap_external>,_write_atomic,FORMAT_SIMPLE,FORMAT_SIMPLE,2
+rich,8,<frozen importlib._bootstrap_external>,_write_atomic,FORMAT_SIMPLE,BUILD_STRING,2
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,split,rpartition,1
+rich,8,__init__.py,_parse_version,split,FORMAT_SIMPLE,1
+rich,8,__init__.py,_parse_version,FORMAT_SIMPLE,BUILD_STRING,1
+rich,8,__init__.py,load,replace,FORMAT_SIMPLE,1
+rich,8,__init__.py,load,FORMAT_SIMPLE,BUILD_STRING,1
+rich,8,<frozen importlib._bootstrap>,_resolve_name,rsplit,FORMAT_SIMPLE,1
+rich,8,<frozen importlib._bootstrap>,_resolve_name,FORMAT_SIMPLE,FORMAT_SIMPLE,1
+rich,8,<frozen importlib._bootstrap>,_resolve_name,FORMAT_SIMPLE,BUILD_STRING,1
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,split,join,1
+rich,8,<frozen importlib._bootstrap>,_resolve_parents,join,rpartition,1
+schedule,1,__init__.py,_to_str,str,,1809
+schedule,1,__init__.py,_align_column_choose_padfn,strip,,1805
+schedule,1,__init__.py,_padleft,format,,1448
+schedule,1,__init__.py,_format,builtin_format,,1443
+schedule,1,__init__.py,_build_simple_row,join,,363
+schedule,1,__init__.py,_build_simple_row,rstrip,,363
+schedule,1,__init__.py,_padright,format,,362
+schedule,1,__init__.py,_format,FORMAT_SIMPLE,,361
+schedule,1,gettext.py,_expand_lang,find,,18
+schedule,1,<frozen posixpath>,join,startswith,,9
+schedule,1,<frozen posixpath>,join,endswith,,9
+schedule,1,<frozen os>,_create_environ_mapping.<locals>.encode,encode,,8
+schedule,1,locale.py,normalize,lower,,6
+schedule,1,locale.py,normalize,replace,,6
+schedule,1,locale.py,_replace_encoding,lower,,6
+schedule,1,gettext.py,find,split,,3
+schedule,1,locale.py,normalize,split,,3
+schedule,1,__init__.py,normalize_encoding,isascii,,3
+schedule,1,argparse.py,HelpFormatter._expand_help,str,,3
+schedule,1,argparse.py,_ColorlessTheme.__getattr__,startswith,,3
+schedule,1,argparse.py,_ActionsContainer._get_optional_kwargs,lstrip,,2
+schedule,1,argparse.py,HelpFormatter._format_args,join,,2
+schedule,1,<frozen posixpath>,basename,rfind,,1
+schedule,1,argparse.py,_ActionsContainer._get_optional_kwargs,replace,,1
+schedule,1,argparse.py,HelpFormatter._metavar_formatter,join,,1
+schedule,1,argparse.py,ArgumentParser._parse_known_args,join,,1
+schedule,1,argparse.py,ArgumentParser._get_value,int,,1
+schedule,1,__init__.py,tabulate,join,,1
+schedule,1,__init__.py,_isconvertible,int,,1
+schedule,1,__init__.py,_format_table,join,,1
+schedule,1,workloads.py,schedule,encode,,1
+schedule,1,__init__.py,_align_column_choose_padfn,strip,strip,1800
+schedule,1,__init__.py,_build_simple_row,join,rstrip,363
+schedule,1,gettext.py,_expand_lang,find,find,12
+schedule,1,<frozen posixpath>,join,startswith,endswith,9
+schedule,1,<frozen posixpath>,join,endswith,startswith,6
+schedule,1,locale.py,normalize,lower,split,3
+schedule,1,locale.py,normalize,split,replace,3
+schedule,1,locale.py,normalize,replace,replace,3
+schedule,1,locale.py,_replace_encoding,lower,lower,3
+schedule,1,argparse.py,_ActionsContainer._get_optional_kwargs,lstrip,lstrip,1
+schedule,1,argparse.py,_ActionsContainer._get_optional_kwargs,lstrip,replace,1

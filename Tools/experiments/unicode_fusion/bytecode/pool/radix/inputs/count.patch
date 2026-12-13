@@ -1,0 +1,42 @@
+--- a/Objects/longobject.c
++++ b/Objects/longobject.c
+@@ -159,6 +159,7 @@
+ static PyLongObject *
+ long_alloc(Py_ssize_t size)
+ {
++    if (getenv("WEAVE_COUNT")) fputc('L', stderr);
+     assert(size >= 0);
+     PyLongObject *result = NULL;
+     if (size > (Py_ssize_t)MAX_LONG_DIGITS) {
+@@ -179,6 +180,7 @@
+         sizeof() instead of the offsetof, but this risks being
+         incorrect in the presence of padding between the header
+         and the digits. */
++        if (getenv("WEAVE_COUNT")) fputc('A', stderr);
+         result = PyObject_Malloc(offsetof(PyLongObject, long_value.ob_digit) +
+                                 ndigits*sizeof(digit));
+         if (!result) {
+@@ -251,11 +253,13 @@
+ static PyObject *
+ _PyLong_FromMedium(sdigit x)
+ {
++    if (getenv("WEAVE_COUNT")) fputc('M', stderr);
+     assert(!IS_SMALL_INT(x));
+     assert(is_medium_int(x));
+ 
+     PyLongObject *v = (PyLongObject *)_Py_FREELIST_POP(PyLongObject, ints);
+     if (v == NULL) {
++        if (getenv("WEAVE_COUNT")) fputc('A', stderr);
+         v = PyObject_Malloc(sizeof(PyLongObject));
+         if (v == NULL) {
+             PyErr_NoMemory();
+--- a/Objects/unicodeobject.c
++++ b/Objects/unicodeobject.c
+@@ -12813,6 +12813,7 @@
+     if (start >= length || end < start)
+         _Py_RETURN_UNICODE_EMPTY();
+ 
++    if (getenv("WEAVE_COUNT")) fputc('S', stderr);
+     length = end - start;
+     if (PyUnicode_IS_ASCII(self)) {
+         data = PyUnicode_1BYTE_DATA(self);

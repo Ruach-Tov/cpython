@@ -1,0 +1,50 @@
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4272,15 +4272,21 @@
+ weave_parse_base(expr_ty e)
+ {
+     if (e->kind != Call_kind || e->v.Call.func->kind != Name_kind ||
+-        asdl_seq_LEN(e->v.Call.args) != 2 || asdl_seq_LEN(e->v.Call.keywords) ||
++        (asdl_seq_LEN(e->v.Call.args) != 1 && asdl_seq_LEN(e->v.Call.args) != 2) ||
++        asdl_seq_LEN(e->v.Call.keywords) ||
+         !_PyUnicode_EqualToASCIIString(e->v.Call.func->v.Name.id, "int")) {
+         return 0;
+     }
+     expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
+-    expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
+     if (sub->kind != Subscript_kind || sub->v.Subscript.value->kind != Name_kind ||
+-        sub->v.Subscript.slice->kind != Slice_kind || sub->v.Subscript.slice->v.Slice.step ||
+-        base->kind != Constant_kind || !PyLong_CheckExact(base->v.Constant.value)) {
++        sub->v.Subscript.slice->kind != Slice_kind || sub->v.Subscript.slice->v.Slice.step) {
++        return 0;
++    }
++    if (asdl_seq_LEN(e->v.Call.args) == 1) {
++        return 10;
++    }
++    expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
++    if (base->kind != Constant_kind || !PyLong_CheckExact(base->v.Constant.value)) {
+         return 0;
+     }
+     PyLongObject *val = (PyLongObject *)base->v.Constant.value;
+@@ -4295,7 +4301,7 @@
+ codegen_weave_parse(compiler *c, expr_ty e, int radix, expr_ty field, Py_ssize_t program)
+ {
+     expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
+-    expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
++    int nargs = asdl_seq_LEN(e->v.Call.args);
+     VISIT(c, expr, e->v.Call.func);
+     VISIT(c, expr, sub->v.Subscript.value);
+     RETURN_IF_ERROR(codegen_slice_two_parts(c, sub->v.Subscript.slice));
+@@ -4310,8 +4316,10 @@
+     USE_LABEL(c, ordinary);
+     ADDOP(c, NO_LOCATION, PUSH_NULL);
+     ADDOP_I(c, NO_LOCATION, SWAP, 2);
+-    VISIT(c, expr, base);
+-    ADDOP_I(c, LOC(e), CALL, 2);
++    if (nargs == 2) {
++        VISIT(c, expr, asdl_seq_GET(e->v.Call.args, 1));
++    }
++    ADDOP_I(c, LOC(e), CALL, nargs);
+     if (field) {
+         ADDOP_I(c, LOC(field), WEAVE_FIELD, program);
+     }

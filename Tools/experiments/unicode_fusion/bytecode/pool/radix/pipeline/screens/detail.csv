@@ -1,0 +1,15 @@
+case,metric,total,per_output
+schedule,_padleft width 10,1086,1086.0
+schedule,_padleft width 11,362,362.0
+schedule,_padright width 8,362,362.0
+schedule,preflight float,1443,1443.0
+schedule,preflight int,360,360.0
+schedule,preflight str,6,6.0
+schedule,same float presented again,1443,1443.0
+chart,characters before trim,27808,1738.0
+chart,characters trimmed,5130,320.625
+chart,rows,352,22.0
+braille,blank braille,17794,1112.125
+braille,color calls,20480,1280.0
+braille,identity return,20480,1280.0
+braille,no foreground or background,20480,1280.0

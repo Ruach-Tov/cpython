@@ -1,0 +1,4 @@
+case,stock_us,weave_us,median_speedup,low,high,stock_requests,weave_requests
+schedule,7397.53,7625.44,0.9778,0.8895,1.1197,31432.0,31432.0
+chart,144.93,141.51,0.9465,0.9294,1.1022,219.1875,219.1875
+braille,3221.56,3025.13,1.0759,1.0447,1.1147,9509.375,9509.375

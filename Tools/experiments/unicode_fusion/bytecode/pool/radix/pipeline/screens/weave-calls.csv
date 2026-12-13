@@ -1,0 +1,336 @@
+case,function,calls_per_output,self_pct,inclusive_pct
+schedule,tabulate/__init__.py/_more_generic,1805.0,10.97,14.247
+schedule,tabulate/__init__.py/_type,1805.0,8.102,20.827
+schedule,tabulate/__init__.py/_to_str,1809.0,5.968,6.799
+schedule,<built-in method builtins.isinstance>,10158.0,5.076,5.142
+schedule,<method 'join' of 'str' objects>,369.0,4.163,11.294
+schedule,<built-in method builtins.format>,1443.0,3.919,3.919
+schedule,tabulate/__init__.py/tabulate,1.0,3.912,89.809
+schedule,<method 'format' of 'str' objects>,1810.0,3.142,3.142
+schedule,<built-in method builtins.max>,1827.0,2.991,5.373
+schedule,tabulate/__init__.py/_align_column,5.0,2.905,15.29
+schedule,tabulate/__init__.py/_is_separating_line,1083.0,2.863,3.302
+schedule,tabulate/__init__.py/_isbool,1804.0,2.703,3.574
+schedule,tabulate/__init__.py/_format,1805.0,2.607,6.526
+schedule,tabulate/__init__.py/_isnumber,1444.0,2.561,3.981
+schedule,tabulate/__init__.py/_flat_list,5.0,2.281,4.205
+schedule,tabulate/__init__.py/_column_type,5.0,2.223,38.714
+schedule,tabulate/__init__.py/_isint,1804.0,2.051,2.902
+schedule,tabulate/__init__.py/_padleft,1448.0,2.042,4.644
+schedule,<method 'append' of 'list' objects>,2954.0,1.841,1.841
+schedule,<method 'get' of 'dict' objects>,3660.0,1.713,1.713
+schedule,tabulate/__init__.py/tabulate.<locals>.<genexpr>,1810.0,1.691,2.382
+schedule,tabulate/__init__.py/_align_column_choose_padfn,5.0,1.681,2.432
+schedule,<built-in method _functools.reduce>,5.0,1.416,15.663
+schedule,<built-in method builtins.hasattr>,2194.0,1.264,1.264
+schedule,amortization/schedule.py/amortization_schedule,361.0,1.224,2.601
+schedule,amortization/amortize.py/main,1.0,1.093,99.194
+schedule,tabulate/__init__.py/_format_table,1.0,1.04,7.597
+schedule,tabulate/__init__.py/_normalize_tabular_data.<locals>.<lambda>,361.0,0.985,1.325
+schedule,tabulate/__init__.py/_isconvertible,1445.0,0.884,0.884
+schedule,Lib/argparse.py/HelpFormatter.__init__,1.0,0.84,1.116
+schedule,tabulate/__init__.py/_build_simple_row,363.0,0.758,3.13
+schedule,<method 'strip' of 'str' objects>,1805.0,0.751,0.751
+schedule,<built-in method wcwidth._wcwidth_c.wcswidth>,1815.0,0.719,0.719
+schedule,tabulate/__init__.py/_remove_separating_lines,1.0,0.62,2.464
+schedule,<built-in method builtins.round>,361.0,0.618,0.618
+schedule,inputs/workloads.py/schedule,1.0,0.616,99.887
+schedule,tabulate/__init__.py/_pad_row,362.0,0.599,0.599
+schedule,tabulate/__init__.py/_build_row,362.0,0.561,3.905
+schedule,tabulate/__init__.py/_append_basic_row,362.0,0.518,4.593
+schedule,<frozen posixpath>/basename,1.0,0.501,0.524
+schedule,<built-in method builtins.len>,1482.0,0.5,0.5
+schedule,tabulate/__init__.py/_padright,362.0,0.467,1.007
+schedule,<method 'search' of 're.Pattern' objects>,2.0,0.434,0.434
+schedule,<built-in method __new__ of type object at 0x56244f6078e0>,360.0,0.354,0.354
+schedule,<string>/<lambda>,360.0,0.343,0.697
+schedule,tabulate/__init__.py/tabulate.<locals>.<genexpr>,362.0,0.332,0.332
+schedule,<method 'rstrip' of 'str' objects>,363.0,0.285,0.285
+schedule,tabulate/__init__.py/_normalize_tabular_data,1.0,0.284,1.671
+schedule,Lib/argparse.py/_ActionsContainer.add_argument,7.0,0.272,2.18
+schedule,Lib/argparse.py/ArgumentParser._parse_known_args,1.0,0.244,0.597
+schedule,<built-in method posix.stat>,3.0,0.242,0.242
+schedule,Lib/argparse.py/_ActionsContainer.__init__,5.0,0.191,0.465
+schedule,<built-in method builtins.__build_class__>,1.0,0.174,0.196
+schedule,Lib/gettext.py/find,3.0,0.132,1.018
+schedule,re/__init__.py/_compile,12.0,0.129,0.202
+schedule,Lib/argparse.py/_ActionsContainer.register,61.0,0.12,0.155
+schedule,<method 'disable' of '_lsprof.Profiler' objects>,0.167,0.113,0.113
+schedule,Lib/gettext.py/_expand_lang,6.0,0.106,0.335
+schedule,<method 'split' of 'str' objects>,6.0,0.096,0.096
+schedule,<method 'fileno' of '_io.TextIOWrapper' objects>,1.0,0.088,0.088
+schedule,Lib/argparse.py/ArgumentParser.__init__,1.0,0.085,3.737
+schedule,Lib/argparse.py/_ActionsContainer._add_action,7.0,0.078,0.143
+schedule,Lib/argparse.py/HelpFormatter._metavar_formatter,3.0,0.076,0.086
+schedule,Lib/argparse.py/Action.__init__,7.0,0.072,0.072
+schedule,Lib/argparse.py/ArgumentGroup.__init__,4.0,0.072,0.349
+schedule,tabulate/__init__.py/_expand_iterable,1.0,0.068,0.113
+schedule,Lib/locale.py/normalize,6.0,0.066,0.207
+schedule,<frozen posixpath>/join,3.0,0.063,0.09
+schedule,Lib/argparse.py/ArgumentParser._parse_known_args2,1.0,0.06,0.675
+schedule,Lib/gettext.py/translation,3.0,0.059,1.077
+schedule,<built-in method builtins.print>,1.0,0.056,0.056
+schedule,Lib/locale.py/_replace_encoding,3.0,0.054,0.1
+schedule,Lib/argparse.py/_ActionsContainer._get_optional_kwargs,7.0,0.054,0.076
+schedule,Lib/shutil.py/get_terminal_size,1.0,0.051,0.203
+schedule,Lib/argparse.py/HelpFormatter._format_args,3.0,0.049,0.15
+schedule,<method 'match' of 're.Pattern' objects>,14.0,0.048,0.048
+schedule,<method 'setdefault' of 'dict' objects>,75.0,0.048,0.048
+schedule,Lib/argparse.py/ArgumentParser._parse_known_args.<locals>.consume_optional,4.0,0.047,0.286
+schedule,Lib/argparse.py/ArgumentParser._parse_known_args.<locals>.take_action,4.0,0.046,0.139
+schedule,Lib/argparse.py/_ActionsContainer.add_argument_group,3.0,0.044,0.324
+schedule,<built-in method _abc._abc_instancecheck>,4.0,0.044,0.044
+schedule,<method 'sub' of 're.Pattern' objects>,1.0,0.038,0.038
+schedule,<built-in method posix.get_terminal_size>,1.0,0.038,0.038
+schedule,Lib/argparse.py/ArgumentParser._get_value,3.0,0.037,0.045
+schedule,<frozen os>/_Environ.get,6.0,0.034,0.092
+schedule,Lib/enum.py/property.__get__,3.0,0.032,0.039
+schedule,Lib/argparse.py/HelpFormatter._set_color,2.0,0.032,0.032
+schedule,Lib/argparse.py/ArgumentGroup._add_action,7.0,0.031,0.178
+schedule,<frozen genericpath>/exists,3.0,0.031,0.272
+schedule,Lib/gettext.py/dgettext,3.0,0.03,1.109
+schedule,Lib/argparse.py/ArgumentParser._get_validation_formatter,6.0,0.03,1.175
+schedule,amortization/amount.py/calculate_amortization_amount,1.0,0.029,0.097
+schedule,Lib/argparse.py/ArgumentParser._match_argument,4.0,0.029,0.095
+schedule,Lib/argparse.py/_ActionsContainer._get_handler,5.0,0.029,0.048
+schedule,Lib/argparse.py/_prog_name,1.0,0.028,0.552
+schedule,<method 'encode' of 'str' objects>,9.0,0.027,0.027
+schedule,Lib/argparse.py/_ActionsContainer._check_help,7.0,0.026,0.096
+schedule,<built-in method builtins.setattr>,12.0,0.024,0.024
+schedule,Lib/argparse.py/_ActionsContainer._registry_get,17.0,0.024,0.037
+schedule,tabulate/__init__.py/_append_line,1.0,0.024,0.043
+schedule,Lib/argparse.py/ArgumentParser._get_values,4.0,0.023,0.073
+schedule,tabulate/__init__.py/_align_header,5.0,0.023,0.058
+schedule,Lib/argparse.py/_StoreAction.__init__,4.0,0.023,0.034
+schedule,<frozen abc>/ABCMeta.__instancecheck__,4.0,0.022,0.067
+schedule,encodings/__init__.py/normalize_encoding,3.0,0.022,0.034
+schedule,Lib/argparse.py/HelpFormatter._expand_help,3.0,0.022,0.062
+schedule,<built-in method builtins.getattr>,6.0,0.021,0.021
+schedule,amortization/amortize.py/main.<locals>.ConvertFrequency,1.0,0.021,0.021
+schedule,Lib/argparse.py/_ActionsContainer._pop_action_class,7.0,0.021,0.042
+schedule,<built-in method math.log1p>,1.0,0.021,0.021
+schedule,Lib/argparse.py/ArgumentParser._parse_known_args.<locals>.consume_positionals,1.0,0.021,0.026
+schedule,<method 'replace' of 'str' objects>,7.0,0.02,0.02
+schedule,<frozen os>/_create_environ_mapping.<locals>.encode,8.0,0.019,0.036
+schedule,Lib/argparse.py/HelpFormatter._apply_text_markup,3.0,0.019,0.037
+schedule,re/__init__.py/compile,7.0,0.019,0.139
+schedule,tabulate/__init__.py/_align_column_choose_width_fn,5.0,0.019,0.019
+schedule,<frozen os>/_Environ.__getitem__,2.0,0.018,0.026
+schedule,tabulate/__init__.py/_is_multiline,1.0,0.018,0.491
+schedule,Lib/argparse.py/_HelpAction.__init__,1.0,0.017,0.018
+schedule,<method 'pop' of 'dict' objects>,15.0,0.016,0.016
+schedule,Lib/gettext.py/gettext,3.0,0.016,1.125
+schedule,Lib/contextlib.py/_RedirectStream.__exit__,1.0,0.016,0.035
+schedule,Lib/argparse.py/_StoreTrueAction.__init__,1.0,0.015,0.027
+schedule,<built-in method posix.fspath>,13.0,0.015,0.015
+schedule,Lib/argparse.py/_ActionsContainer.add_mutually_exclusive_group,1.0,0.014,0.092
+schedule,<frozen posixpath>/_get_sep,4.0,0.014,0.019
+schedule,tabulate/__init__.py/_expand_numparse,1.0,0.014,0.042
+schedule,<method 'prefixmatch' of 're.Pattern' objects>,4.0,0.014,0.014
+schedule,Lib/contextlib.py/_RedirectStream.__enter__,1.0,0.014,0.018
+schedule,Lib/argparse.py/ArgumentParser._add_action,5.0,0.014,0.159
+schedule,Lib/argparse.py/ArgumentParser._parse_optional,7.0,0.013,0.013
+schedule,Lib/argparse.py/_ActionsContainer._check_conflict,7.0,0.012,0.012
+schedule,Lib/argparse.py/ArgumentParser._get_nargs_pattern,4.0,0.012,0.012
+schedule,re/__init__.py/prefixmatch,4.0,0.012,0.044
+schedule,<method 'find' of 'str' objects>,18.0,0.012,0.012
+schedule,tabulate/__init__.py/_strip_ansi,1.0,0.011,0.05
+schedule,<method 'lower' of 'str' objects>,12.0,0.011,0.011
+schedule,<method 'startswith' of 'str' objects>,12.0,0.011,0.011
+schedule,tabulate/__init__.py/_build_line,1.0,0.011,0.019
+schedule,re/__init__.py/search,1.0,0.01,0.472
+schedule,<built-in method builtins.callable>,17.0,0.01,0.01
+schedule,Lib/argparse.py/ArgumentParser.parse_known_args,1.0,0.01,0.685
+schedule,<method 'decode' of 'bytes' objects>,3.0,0.009,0.009
+schedule,<method 'add' of 'set' objects>,8.0,0.008,0.008
+schedule,Lib/argparse.py/HelpFormatter._metavar_formatter.<locals>.format,3.0,0.008,0.012
+schedule,<frozen os>/_create_environ_mapping.<locals>.decode,3.0,0.008,0.017
+schedule,<frozen importlib._bootstrap>/_handle_fromlist,1.0,0.008,0.012
+schedule,tabulate/__init__.py/_choose_width_fn,1.0,0.008,0.008
+schedule,<built-in method _codecs._normalize_encoding>,3.0,0.007,0.007
+schedule,Lib/dataclasses.py/is_dataclass,1.0,0.007,0.011
+schedule,Lib/enum.py/Enum.value,3.0,0.007,0.007
+schedule,Lib/argparse.py/_StoreConstAction.__init__,1.0,0.006,0.012
+schedule,Lib/argparse.py/HelpFormatter._theme,3.0,0.006,0.009
+schedule,<method 'group' of 're.Match' objects>,4.0,0.006,0.006
+schedule,<method 'getvalue' of '_io.StringIO' objects>,1.0,0.006,0.006
+schedule,Lib/argparse.py/_ColorlessTheme.__getattr__,3.0,0.006,0.009
+schedule,Lib/argparse.py/ArgumentParser.parse_args,1.0,0.006,0.691
+schedule,Lib/argparse.py/MutuallyExclusiveGroup._add_action,2.0,0.006,0.038
+schedule,<method 'endswith' of 'str' objects>,9.0,0.005,0.005
+schedule,Lib/argparse.py/MutuallyExclusiveGroup.__init__,1.0,0.005,0.077
+schedule,<built-in method math.expm1>,1.0,0.005,0.005
+schedule,<method 'rfind' of 'str' objects>,1.0,0.005,0.005
+schedule,Lib/argparse.py/_StoreAction.__call__,3.0,0.005,0.007
+schedule,Lib/argparse.py/ArgumentParser._match_arguments_partial,1.0,0.004,0.005
+schedule,<method 'reverse' of 'list' objects>,6.0,0.004,0.004
+schedule,<method 'pop' of 'list' objects>,1.0,0.004,0.004
+schedule,Lib/argparse.py/Namespace.__init__,1.0,0.004,0.004
+schedule,<method 'extend' of 'list' objects>,5.0,0.004,0.004
+schedule,<built-in method from_iterable>,1.0,0.004,0.004
+schedule,Lib/argparse.py/ArgumentParser._get_positional_actions,1.0,0.004,0.004
+schedule,tabulate/__init__.py/_bool,2.0,0.003,0.003
+schedule,<method 'lstrip' of 'str' objects>,2.0,0.003,0.003
+schedule,Lib/argparse.py/HelpFormatter._get_help_string,3.0,0.003,0.003
+schedule,Lib/argparse.py/HelpFormatter._get_theme_and_decolor,1.0,0.002,0.002
+schedule,<method 'isascii' of 'str' objects>,3.0,0.002,0.002
+schedule,Lib/argparse.py/ArgumentParser._check_value,3.0,0.002,0.002
+schedule,Lib/argparse.py/_StoreConstAction.__call__,1.0,0.002,0.002
+schedule,Lib/contextlib.py/_RedirectStream.__init__,1.0,0.002,0.002
+schedule,Lib/argparse.py/HelpFormatter._Section.__init__,1.0,0.002,0.002
+schedule,<built-in method builtins.min>,1.0,0.001,0.001
+schedule,<built-in method builtins.iter>,1.0,0.001,0.001
+schedule,tabulate/__init__.py/_reinsert_separating_lines,1.0,0.001,0.001
+chart,asciichartpy/__init__.py/plot,1.0,36.614,97.707
+chart,asciichartpy/__init__.py/plot.<locals>.scaled,135.0,12.193,27.932
+chart,<built-in method math.isnan>,406.0,7.509,7.509
+chart,asciichartpy/__init__.py/plot.<locals>.clamp,135.0,7.326,12.805
+chart,asciichartpy/__init__.py/_isnum,204.0,6.939,10.298
+chart,<built-in method builtins.min>,184.625,6.537,10.26
+chart,<built-in method builtins.max>,207.625,6.138,9.266
+chart,<method 'join' of 'str' objects>,23.0,3.433,3.433
+chart,<method 'format' of 'str' objects>,22.0,3.405,3.405
+chart,<built-in method builtins.round>,135.0,2.935,2.935
+chart,asciichartpy/__init__.py/colored,127.75,2.118,2.118
+chart,unicode_fusion/screen_probe.py/workloads.<locals>.<lambda>,1.0,1.473,99.18
+chart,<method 'rstrip' of 'str' objects>,22.0,1.206,1.206
+chart,<method 'encode' of 'str' objects>,1.0,0.623,0.623
+chart,<built-in method builtins.len>,28.0,0.529,0.529
+chart,asciichartpy/__init__.py/plot.<locals>.<genexpr>,2.0,0.491,0.513
+chart,<method 'get' of 'dict' objects>,7.0,0.213,0.213
+chart,screens/profile_apps.py/cases.<locals>.<lambda>,0.062,0.148,99.952
+chart,<built-in method builtins.isinstance>,1.0,0.053,0.053
+chart,<method 'disable' of '_lsprof.Profiler' objects>,0.01,0.048,0.048
+chart,<built-in method math.floor>,1.0,0.04,0.04
+chart,<built-in method math.ceil>,1.0,0.03,0.03
+braille,plotille/_canvas.py/Canvas.__init__,1.0,17.869,19.718
+braille,plotille/_dots.py/Dots.__str__,1280.0,16.127,23.359
+braille,plotille/_util.py/roundeven,1145.75,5.849,10.182
+braille,<method 'join' of 'str' objects>,112.0,5.502,29.204
+braille,plotille/_canvas.py/Canvas.line,69.0,5.41,22.36
+braille,plotille/_canvas.py/Canvas._set,558.875,5.026,7.4
+braille,plotille/_graphs.py/plot,1.0,3.805,99.668
+braille,plotille/_dots.py/Dots.color_kwargs,1280.0,2.852,2.852
+braille,plotille/_input_formatter.py/InputFormatter.convert,136.0,2.134,3.356
+braille,<built-in method builtins.chr>,1280.0,2.073,2.073
+braille,<built-in method builtins.round>,1145.75,1.929,1.929
+braille,plotille/_dots.py/Dots.__init__,1280.0,1.827,1.827
+braille,plotille/_canvas.py/Canvas._transform_y,206.0,1.72,3.738
+braille,<frozen importlib._bootstrap_external>/FileFinder.find_spec,11.0,1.41,4.21
+braille,plotille/_data_metadata.py/DataMetadata.from_value,136.0,1.36,1.896
+braille,<built-in method math.isinf>,1173.75,1.356,1.356
+braille,plotille/_dots.py/Dots.update,556.875,1.335,1.335
+braille,<built-in method builtins.isinstance>,1092.0,1.289,1.289
+braille,plotille/_figure_data.py/Plot.write,1.0,1.195,19.424
+braille,plotille/_colors.py/color,1280.0,1.187,1.187
+braille,plotille/_canvas.py/Canvas._transform_x,206.0,1.176,3.289
+braille,plotille/_dots.py/Dots.marker,1280.0,1.12,1.12
+braille,<built-in method posix.stat>,11.0,1.116,1.116
+braille,<built-in method math.isnan>,1145.75,1.075,1.075
+braille,plotille/_input_formatter.py/_float_formatter,28.0,0.782,1.582
+braille,plotille/_input_formatter.py/InputFormatter.fmt,28.0,0.729,3.873
+braille,<frozen importlib._bootstrap_external>/_path_join,88.0,0.718,1.489
+braille,plotille/_data_metadata.py/DataMetadata.from_sequence,2.0,0.642,2.546
+braille,plotille/_canvas.py/Canvas.point,68.0,0.641,4.409
+braille,plotille/_canvas.py/Canvas.height,557.875,0.546,0.546
+braille,plotille/_figure.py/Figure.show,1.0,0.538,82.287
+braille,<method 'format' of 'str' objects>,28.0,0.535,0.535
+braille,plotille/_canvas.py/Canvas.width,558.875,0.492,0.492
+braille,plotille/_figure_data.py/Plot.__init__,1.0,0.455,6.359
+braille,plotille/_input_formatter.py/_numpy_to_native,28.0,0.425,0.425
+braille,<method 'rstrip' of 'str' objects>,176.0,0.409,0.409
+braille,<frozen importlib._bootstrap_external>/PathFinder._get_spec,1.0,0.398,4.813
+braille,plotille/_figure.py/Figure._y_axis,1.0,0.388,3.55
+braille,plotille/_input_formatter.py/_num_formatter,28.0,0.376,2.472
+braille,plotille/_input_formatter.py/_convert_numbers,136.0,0.34,0.516
+braille,<frozen importlib._bootstrap_external>/PathFinder.find_spec,1.0,0.296,5.109
+braille,plotille/_canvas.py/Canvas.plot.<locals>.<genexpr>,21.0,0.286,28.474
+braille,plotille/_canvas.py/Canvas.plot,1.0,0.282,28.971
+braille,<method 'items' of 'collections.OrderedDict' objects>,164.0,0.234,0.234
+braille,<built-in method builtins.abs>,201.0,0.229,0.229
+braille,plotille/_canvas.py/Canvas.ymin,206.0,0.21,0.21
+braille,unicode_fusion/screen_probe.py/workloads.<locals>.<lambda>,1.0,0.201,99.869
+braille,plotille/_input_formatter.py/InputFormatter.__init__,1.0,0.197,6.935
+braille,<built-in method builtins.max>,99.0,0.183,0.183
+braille,<frozen importlib._bootstrap>/_get_module_lock,1.0,0.181,0.265
+braille,<frozen importlib._bootstrap>/_find_spec,1.0,0.179,5.462
+braille,plotille/_canvas.py/Canvas.xmin,206.0,0.17,0.17
+braille,<built-in method builtins.hasattr>,136.0,0.167,0.167
+braille,plotille/_data_metadata.py/DataMetadata.__init__,140.0,0.166,0.166
+braille,<frozen importlib._bootstrap>/_find_and_load,1.0,0.166,6.711
+braille,plotille/_figure.py/Figure._x_axis,1.0,0.157,0.934
+braille,<frozen importlib._bootstrap_external>/PathFinder._path_importer_cache,12.0,0.153,0.153
+braille,<frozen importlib._bootstrap>/_ModuleLock.acquire,1.0,0.141,0.494
+braille,plotille/_figure.py/Figure.__init__,1.0,0.113,7.052
+braille,<built-in method math.log10>,29.0,0.101,0.101
+braille,<frozen importlib._bootstrap>/_WeakValueDictionary.__init__.<locals>.KeyedRef.__new__,1.0,0.1,0.107
+braille,<frozen importlib._bootstrap>/_verbose_message,88.0,0.097,0.097
+braille,<method 'split' of 'str' objects>,2.0,0.09,0.09
+braille,<method 'encode' of 'str' objects>,1.0,0.087,0.087
+braille,plotille/_figure.py/Figure.plot,1.0,0.085,6.467
+braille,<frozen importlib._bootstrap>/_WeakValueDictionary.setdefault,1.0,0.084,0.221
+braille,<frozen importlib._bootstrap>/_find_and_load_unlocked,1.0,0.084,5.549
+braille,plotille/_figure.py/Figure._limits,2.0,0.074,0.3
+braille,<frozen importlib._bootstrap>/_ModuleLock.release,1.0,0.063,0.083
+braille,plotille/_figure.py/Figure.show.<locals>.<genexpr>,21.0,0.057,0.057
+braille,plotille/_figure.py/Figure._aggregate_metadata,2.0,0.055,0.066
+braille,<frozen importlib._bootstrap_external>/_path_stat,11.0,0.055,1.17
+braille,<frozen importlib._bootstrap>/_resolve_parents,1.0,0.053,0.099
+braille,<frozen importlib._bootstrap>/_ModuleLock.__init__,1.0,0.053,0.063
+braille,plotille/_figure.py/Figure.show.<locals>.<genexpr>,2.0,0.052,0.057
+braille,<built-in method _imp.find_frozen>,1.0,0.049,0.049
+braille,<built-in method builtins.len>,17.0,0.046,0.046
+braille,<frozen importlib._bootstrap>/_WeakValueDictionary.__init__.<locals>.KeyedRef.remove,1.0,0.043,0.058
+braille,screens/profile_apps.py/cases.<locals>.<lambda>,0.062,0.042,99.998
+braille,plotille/_figure.py/_choose,2.0,0.039,0.073
+braille,<method 'rpartition' of 'str' objects>,13.0,0.038,0.038
+braille,<built-in method _imp.is_builtin>,1.0,0.035,0.035
+braille,<frozen importlib._bootstrap>/_BlockingOnManager.__enter__,1.0,0.035,0.259
+braille,<built-in method builtins.min>,2.0,0.034,0.034
+braille,<built-in method math.ceil>,28.0,0.033,0.033
+braille,plotille/_data_metadata.py/DataMetadata.convert_for_display,28.0,0.031,0.031
+braille,<built-in method builtins.getattr>,3.0,0.03,0.03
+braille,<frozen importlib._bootstrap>/_WeakValueDictionary.__init__.<locals>.KeyedRef.__init__,1.0,0.03,0.03
+braille,plotille/_figure.py/Figure.color_mode,1.0,0.029,0.029
+braille,plotille/_figure.py/_diff,2.0,0.028,0.033
+braille,plotille/_figure.py/Figure.x_limits,1.0,0.027,0.204
+braille,<built-in method _imp.release_lock>,5.0,0.026,0.026
+braille,<frozen importlib._bootstrap>/_call_with_frames_removed,1.0,0.023,0.072
+braille,<built-in method _imp.acquire_lock>,5.0,0.022,0.022
+braille,<frozen importlib._bootstrap>/_get_module_lock.<locals>.cb,1.0,0.02,0.027
+braille,plotille/_figure.py/_limit,2.0,0.019,0.085
+braille,<built-in method sys.audit>,1.0,0.018,0.018
+braille,<frozen importlib._bootstrap_external>/_make_relax_case.<locals>._relax_case,11.0,0.017,0.017
+braille,<built-in method builtins.next>,2.0,0.017,0.017
+braille,<built-in method _weakref._remove_dead_weakref>,1.0,0.014,0.014
+braille,<method 'get' of 'dict' objects>,4.0,0.014,0.014
+braille,<method '__enter__' of '_thread.RLock' objects>,2.0,0.014,0.014
+braille,<frozen importlib._bootstrap>/FrozenImporter.find_spec,1.0,0.013,0.085
+braille,<frozen importlib._bootstrap>/_ImportLockContext.__exit__,3.0,0.013,0.032
+braille,<method 'append' of 'list' objects>,4.0,0.01,0.01
+braille,<frozen importlib._bootstrap>/BuiltinImporter.find_spec,1.0,0.01,0.045
+braille,<built-in method _thread.allocate_lock>,1.0,0.01,0.01
+braille,<frozen importlib._bootstrap>/_ImportLockContext.__enter__,3.0,0.009,0.013
+braille,<built-in method _thread.get_ident>,2.0,0.009,0.009
+braille,plotille/_figure.py/Figure.height,4.0,0.008,0.008
+braille,<method 'remove' of 'list' objects>,1.0,0.007,0.007
+braille,<built-in method __new__ of type object at 0x56244f6078e0>,1.0,0.007,0.007
+braille,plotille/_figure.py/Figure.origin,1.0,0.007,0.008
+braille,<frozen importlib._bootstrap>/_BlockingOnManager.__exit__,1.0,0.006,0.014
+braille,plotille/_figure.py/Figure.width,1.0,0.006,0.008
+braille,plotille/_figure.py/Figure.width,5.0,0.006,0.006
+braille,plotille/_figure.py/Figure.with_colors,1.0,0.006,0.007
+braille,<method '__exit__' of '_thread.RLock' objects>,2.0,0.006,0.006
+braille,plotille/_figure.py/Figure.y_limits,1.0,0.005,0.128
+braille,plotille/_figure.py/Figure.height,1.0,0.005,0.006
+braille,<built-in method math.floor>,1.0,0.005,0.005
+braille,<built-in method builtins.iter>,1.0,0.004,0.004
+braille,<frozen importlib._bootstrap>/ModuleSpec.__init__,1.0,0.004,0.004
+braille,plotille/_figure.py/Figure.color_mode,1.0,0.003,0.003
+braille,<method 'pop' of 'list' objects>,1.0,0.003,0.003
+braille,<method 'disable' of '_lsprof.Profiler' objects>,0.01,0.002,0.002
+braille,<frozen importlib._bootstrap>/_BlockingOnManager.__init__,1.0,0.002,0.002
+braille,plotille/_figure.py/Figure.with_colors,1.0,0.001,0.001
+braille,plotille/_figure_data.py/Plot.width_vals,1.0,0.001,0.001
+braille,plotille/_figure.py/Figure.origin,1.0,0.001,0.001
+braille,plotille/_figure_data.py/Plot.height_vals,1.0,0.001,0.001

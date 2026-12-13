@@ -1,0 +1,54 @@
+function,calls_per_replay,self_pct,inclusive_pct
+effect_matrix.py/MatrixIterator.RainColumn.tick,1505.0,14.183,84.482
+animation.py/Animation.set_appearance,6565.0,13.937,56.487
+colorterm.py/_hex_to_int,6565.0,11.723,12.714
+animation.py/CharacterVisual.format_symbol,6565.0,9.802,32.373
+terminal.py/Terminal._update_terminal_state,64.0,9.053,12.355
+<string>/__create_fn__.<locals>.__init__,6565.0,5.386,40.947
+colorterm.py/_color,6565.0,5.249,19.094
+animation.py/CharacterVisual.__post_init__,6565.0,3.188,35.561
+graphics.py/ColorPair.__post_init__,6565.0,2.477,3.137
+<method 'random' of '_random.Random' objects>,12284.0,2.214,2.214
+colorterm.py/fg,6565.0,2.058,21.152
+<string>/__create_fn__.<locals>.__init__,6565.0,1.955,5.093
+<built-in method builtins.isinstance>,13301.0,1.833,1.833
+effect_matrix.py/MatrixIterator.__next__,64.0,1.726,99.526
+<method 'join' of 'str' objects>,1600.0,1.707,1.707
+animation.py/Animation._get_color_code,13130.0,1.603,1.603
+effect_matrix.py/MatrixIterator.RainColumn.fade_last_character,57.0,1.519,4.355
+ansitools.py/reset_all,6565.0,1.419,1.419
+<built-in method builtins.sorted>,64.0,1.236,1.718
+random.py/Random.choice,451.0,1.09,2.069
+graphics.py/Color.__init__,57.0,1.037,1.207
+<method 'strip' of 'str' objects>,6679.0,1.011,1.011
+animation.py/Animation.adjust_color_brightness,57.0,0.695,2.052
+terminal.py/Terminal.get_formatted_output_string,64.0,0.627,13.104
+terminal.py/Terminal._update_terminal_state.<locals>.<lambda>,6142.0,0.481,0.481
+random.py/Random._randbelow_with_getrandbits,471.0,0.396,0.594
+<built-in method builtins.len>,1567.0,0.333,0.428
+<method 'encode' of 'str' objects>,64.0,0.307,0.307
+terminal.py/Terminal.set_character_visibility,250.0,0.162,0.613
+<method 'add' of 'set' objects>,193.0,0.153,0.367
+base_character.py/EffectCharacter.__hash__,250.0,0.137,0.268
+<method 'getrandbits' of '_random.Random' objects>,560.0,0.121,0.121
+graphics.py/Gradient.__len__,358.0,0.095,0.139
+base_effect.py/BaseEffectIterator.update,64.0,0.091,0.091
+base_character.py/EffectCharacter.character_id,250.0,0.089,0.089
+effect_matrix.py/MatrixIterator.RainColumn.trim_column,57.0,0.088,4.58
+hexterm.py/is_valid_color,57.0,0.086,0.123
+<method 'pop' of 'list' objects>,270.0,0.08,0.08
+<method 'bit_length' of 'int' objects>,471.0,0.077,0.077
+<built-in method builtins.next>,64.0,0.076,99.602
+probe.py/render,1.0,0.064,99.973
+animation.py/Animation.adjust_color_brightness.<locals>.hue_to_rgb,171.0,0.059,0.059
+graphics.py/Gradient.__getitem__,236.0,0.054,0.054
+<built-in method builtins.max>,114.0,0.048,0.048
+<built-in method builtins.hash>,250.0,0.042,0.042
+<built-in method builtins.min>,114.0,0.042,0.042
+<method 'append' of 'list' objects>,213.0,0.041,0.041
+base_effect.py/BaseEffectIterator.frame,64.0,0.039,13.143
+<method 'discard' of 'set' objects>,57.0,0.03,0.084
+random.py/Random.randint,20.0,0.029,0.073
+<method 'disable' of '_lsprof.Profiler' objects>,1.0,0.027,0.027
+<method 'lstrip' of 'str' objects>,57.0,0.012,0.012
+<built-in method _operator.index>,40.0,0.012,0.012

@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [dirty 16-byte field profiling](DIRTY16.md) for sizing costs, escape position and a within-field emission probe.
+
 See [retained dirty masks](BATCH.md) for the short-field SIMD batch kernels, masked tails and compact records.
 
 See [short-field profiling](SHORT.md) for the 64-byte regression, scalar cutoff and isolated sizing and replay probes.

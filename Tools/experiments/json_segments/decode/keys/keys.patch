@@ -1,0 +1,104 @@
+--- a/Modules/_json.c
++++ b/Modules/_json.c
+@@ -278,8 +278,10 @@
+ static PyObject *
+ py_encode_basestring_ascii(PyObject* Py_UNUSED(self), PyObject *pystr);
+ 
++#include "keys.h"
++
+ static PyObject *
+-scan_once_unicode(PyScannerObject *s, PyObject *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr);
++scan_once_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr);
+ static PyObject *
+ _build_rval_index_tuple(PyObject *rval, Py_ssize_t idx);
+ static PyObject *
+@@ -1103,7 +1105,7 @@
+ }
+ 
+ static PyObject *
+-_parse_object_unicode(PyScannerObject *s, PyObject *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
++_parse_object_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
+ {
+     /* Read a JSON object from PyUnicode pystr.
+     idx is the index of the first character after the opening curly brace.
+@@ -1137,21 +1139,36 @@
+ 
+     /* only loop if the object is non-empty */
+     if (idx > end_idx || PyUnicode_READ(kind, str, idx) != '}') {
++        KeyTable *table = key_table(memo, end_idx + 1);
++        size_t pos = 0;
+         while (1) {
+-            PyObject *memokey;
+ 
+             /* read key */
+             if (idx > end_idx || PyUnicode_READ(kind, str, idx) != '"') {
+                 raise_errmsg("Expecting property name enclosed in double quotes", pystr, idx);
+                 goto bail;
+             }
+-            key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
+-            if (key == NULL)
+-                goto bail;
+-            if (PyDict_SetDefaultRef(memo, key, key, &memokey) < 0) {
+-                goto bail;
++            const void *span = (const char *)str + (size_t)(idx + 1) * kind;
++            PyObject *hit = table && pos < SLOTS
++                ? recognize(table, pos, kind, span, end_idx - idx) : NULL;
++            if (hit) {
++                key = Py_NewRef(hit);
++                next_idx = idx + 2 + PyUnicode_GET_LENGTH(hit);
++            }
++            else {
++                PyObject *memokey;
++                key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
++                if (key == NULL)
++                    goto bail;
++                if (PyDict_SetDefaultRef(memo->dict, key, key, &memokey) < 0) {
++                    goto bail;
++                }
++                Py_SETREF(key, memokey);
++                if (table && pos < SLOTS) {
++                    learn(table, pos, kind, span, next_idx - idx - 2, key);
++                }
+             }
+-            Py_SETREF(key, memokey);
++            pos++;
+             idx = next_idx;
+ 
+             /* skip whitespace between key and : delimiter, read :, skip whitespace */
+@@ -1235,7 +1252,7 @@
+ }
+ 
+ static PyObject *
+-_parse_array_unicode(PyScannerObject *s, PyObject *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr) {
++_parse_array_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr) {
+     /* Read a JSON array from PyUnicode pystr.
+     idx is the index of the first character after the opening brace.
+     *next_idx_ptr is a return-by-reference index to the first character after
+@@ -1504,7 +1521,7 @@
+ }
+ 
+ static PyObject *
+-scan_once_unicode(PyScannerObject *s, PyObject *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
++scan_once_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
+ {
+     /* Read one JSON term (of any kind) from PyUnicode pystr.
+     idx is the index of the first character of the term
+@@ -1631,13 +1648,14 @@
+         return NULL;
+     }
+ 
+-    PyObject *memo = PyDict_New();
+-    if (memo == NULL) {
++    KeyMemo memo = {.dict = PyDict_New()};
++    if (memo.dict == NULL) {
+         return NULL;
+     }
+     rval = scan_once_unicode(PyScannerObject_CAST(self),
+-                             memo, pystr, idx, &next_idx);
+-    Py_DECREF(memo);
++                             &memo, pystr, idx, &next_idx);
++    PyMem_Free(memo.table);
++    Py_DECREF(memo.dict);
+     if (rval == NULL)
+         return NULL;
+     return _build_rval_index_tuple(rval, next_idx);

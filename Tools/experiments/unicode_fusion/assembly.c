@@ -7,6 +7,7 @@ typedef struct {
     Py_ssize_t start, length;
     char number[3 * sizeof(long) + 2];
     int digits;
+    int escape;
 } Run;
 
 typedef struct {
@@ -38,6 +39,16 @@ measure(Size *size, Run *run, int html, int bytes)
         return -1;
     }
     PyObject *s = run->text;
+    run->escape = html;
+    if (html && PyUnicode_IS_ASCII(s) && run->length >= 64) {
+        const char *data = PyUnicode_DATA(s);
+        Py_ssize_t n = run->length;
+        if (!memchr(data, '&', n) && !memchr(data, '<', n) &&
+            !memchr(data, '>', n) && !memchr(data, '"', n) && !memchr(data, 39, n)) {
+            run->escape = 0;
+            return 0;
+        }
+    }
     if (!html && (PyUnicode_IS_ASCII(s) ||
                   (!bytes && PyUnicode_MAX_CHAR_VALUE(s) <= size->maximum))) {
         return 0;
@@ -53,6 +64,11 @@ measure(Size *size, Run *run, int html, int bytes)
         }
         else {
             size->maximum = Py_MAX(size->maximum, ch);
+            if (!bytes && !html &&
+                (ch >= 65536 || (kind == 2 && ch > 255) || kind == 1)) {
+                /* Already need the source width. */
+                break;
+            }
             if (bytes) {
                 size->surrogate |= Py_UNICODE_IS_SURROGATE(ch);
                 if (reserve(size, ch < 2048 ? 1 : ch < 65536 ? 2 : 3) < 0) {
@@ -153,9 +169,10 @@ realize(PyObject *snapshot, Run *runs, int html, int bytes)
 {
     Size size = {html ? sizeof("<table></table>")-1 : 0, 127, 0};
     Py_ssize_t count = PyTuple_GET_SIZE(snapshot);
+    Run scratch;
     for (Py_ssize_t i = 0; i < count; i++) {
         PyObject *item = PyTuple_GET_ITEM(snapshot, i);
-        Run *r = &runs[i];
+        Run *r = html ? &runs[i] : &scratch;
         if (html) {
             if (!PyTuple_CheckExact(item) || PyTuple_GET_SIZE(item) != 2 ||
                 !PyLong_CheckExact(PyTuple_GET_ITEM(item, 0)) ||
@@ -193,13 +210,29 @@ realize(PyObject *snapshot, Run *runs, int html, int bytes)
         PUT(&out, "<table>");
     }
     for (Py_ssize_t i = 0; i < count; i++) {
-        Run *r = &runs[i];
+        Run *r = html ? &runs[i] : &scratch;
         if (html) {
             PUT(&out, "<tr><td>");
             literal(&out, r->number + sizeof(r->number)-r->digits, r->digits);
             PUT(&out, "</td><td>");
         }
-        emit(&out, r, html);
+        else {
+            /* Fixed slices can regenerate their range from the snapshot. */
+            r->text = PyTuple_GET_ITEM(snapshot, i);
+            r->start = 1;
+            r->length = Py_MAX(0, PyUnicode_GET_LENGTH(r->text)-2);
+            r->escape = 0;
+        }
+        if (!bytes && !r->escape && r->length && PyUnicode_KIND(r->text) != out.kind) {
+            if (PyUnicode_CopyCharacters(result, out.at, r->text, r->start, r->length) < 0) {
+                Py_DECREF(result);
+                return NULL;
+            }
+            out.at += r->length;
+        }
+        else if (r->length) {
+            emit(&out, r, r->escape);
+        }
         if (html) {
             PUT(&out, "</td></tr>");
         }
@@ -211,12 +244,61 @@ realize(PyObject *snapshot, Run *runs, int html, int bytes)
     return result;
 }
 
+/* Prove the fixed stride before allocating. A sample may select this
+   experiment, but never determines output size or validity. */
+static PyObject *
+four_byte_slices(PyObject *snapshot)
+{
+    Py_ssize_t count = PyTuple_GET_SIZE(snapshot);
+    Py_ssize_t length = 0;
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *s = PyTuple_GET_ITEM(snapshot, i);
+        if (!PyUnicode_CheckExact(s) || PyUnicode_KIND(s) != 4 ||
+            PyUnicode_GET_LENGTH(s) < 3) {
+            Py_RETURN_NONE;
+        }
+        Py_ssize_t n = PyUnicode_GET_LENGTH(s)-2;
+        if (n > PY_SSIZE_T_MAX/4 - length) {
+            PyErr_SetString(PyExc_OverflowError, "UTF-8 output too large");
+            return NULL;
+        }
+        const Py_UCS4 *src = PyUnicode_4BYTE_DATA(s)+1;
+        unsigned other = 0;
+        for (Py_ssize_t j = 0; j < n; j++) {
+            other |= src[j] < 65536;
+        }
+        if (other) {
+            Py_RETURN_NONE;
+        }
+        length += n;
+    }
+    PyObject *result = PyBytes_FromStringAndSize(NULL, 4*length);
+    if (!result) {
+        return NULL;
+    }
+    unsigned char *dst = (unsigned char *)PyBytes_AS_STRING(result);
+    for (Py_ssize_t i = 0; i < count; i++) {
+        PyObject *s = PyTuple_GET_ITEM(snapshot, i);
+        const Py_UCS4 *src = PyUnicode_4BYTE_DATA(s)+1;
+        Py_ssize_t n = PyUnicode_GET_LENGTH(s)-2;
+        for (Py_ssize_t j = 0; j < n; j++) {
+            Py_UCS4 c = src[j];
+            dst[4*j] = 0xf0 | (c >> 18);
+            dst[4*j+1] = 0x80 | ((c >> 12) & 63);
+            dst[4*j+2] = 0x80 | ((c >> 6) & 63);
+            dst[4*j+3] = 0x80 | (c & 63);
+        }
+        dst += 4*n;
+    }
+    return result;
+}
+
 static PyObject *
 assemble(PyObject *module, PyObject *args)
 {
-    int html, bytes;
+    int html, bytes, adaptive = 1;
     PyObject *source;
-    if (!PyArg_ParseTuple(args, "Opp", &source, &html, &bytes)) {
+    if (!PyArg_ParseTuple(args, "Opp|p", &source, &html, &bytes, &adaptive)) {
         return NULL;
     }
     if (!PyList_CheckExact(source) && !PyTuple_CheckExact(source)) {
@@ -227,9 +309,38 @@ assemble(PyObject *module, PyObject *args)
         return NULL;
     }
     Py_ssize_t count = PyTuple_GET_SIZE(snapshot);
+    /* Dense four-byte fields favor the interpreter's UTF-8 encoder.
+       Sample at most 16 evenly spaced rows. This affects only strategy. */
+    int flat = 0;
+    if (bytes && adaptive && !html && count) {
+        Py_ssize_t samples = Py_MIN(count, 16);
+        int wide = 0;
+        for (Py_ssize_t i = 0; i < samples; i++) {
+            PyObject *s = PyTuple_GET_ITEM(snapshot, (count / samples) * i);
+            if (PyUnicode_CheckExact(s) && PyUnicode_GET_LENGTH(s) >= 66 &&
+                PyUnicode_KIND(s) == 4 && PyUnicode_READ_CHAR(s, 1) >= 65536 &&
+                PyUnicode_READ_CHAR(s, PyUnicode_GET_LENGTH(s)/2) >= 65536) {
+                wide++;
+            }
+        }
+        flat = wide * 2 > samples;
+    }
+    if (flat) {
+        PyObject *fixed = four_byte_slices(snapshot);
+        if (fixed != Py_None) {
+            Py_DECREF(snapshot);
+            return fixed;
+        }
+        Py_DECREF(fixed);
+    }
     Run local[16];
-    Run *runs = count <= 16 ? local : PyMem_Calloc(count, sizeof(Run));
-    PyObject *result = runs ? realize(snapshot, runs, html, bytes) : PyErr_NoMemory();
+    Run *runs = !html || count <= 16 ? local : PyMem_Calloc(count, sizeof(Run));
+    PyObject *result = runs ? realize(snapshot, runs, html, bytes && !flat) : PyErr_NoMemory();
+    if (flat && result && result != Py_None) {
+        PyObject *encoded = PyUnicode_AsUTF8String(result);
+        Py_DECREF(result);
+        result = encoded;
+    }
     if (runs && runs != local) {
         PyMem_Free(runs);
     }

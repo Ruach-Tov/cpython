@@ -29,8 +29,8 @@ def reference(source, table=False, utf8=False):
     return text.encode() if utf8 else text
 
 
-def render(source, table=False, utf8=False):
-    result = assemble(source, table, utf8)
+def render(source, table=False, utf8=False, *, adaptive=True):
+    result = assemble(source, table, utf8, adaptive)
     if result is None:
         return reference(source, table, utf8)
     return result

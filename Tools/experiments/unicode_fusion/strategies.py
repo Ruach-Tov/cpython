@@ -87,11 +87,13 @@ for name, data, table in [
     ('html_wide', [(i, '猫 & '+str(i)) for i in range(1000)], True),
     ('html_long', [(i,'x'*2048) for i in range(500)], True),
     ('late_emoji', ['['+'a'*1024+']' for i in range(999)]+['[🐈]'], False),
+    ('mixed_dense', ['['+'🐈'*127+'x]' for i in range(1000)], False),
     ('wide', ['['+'🐈'*128+']' for i in range(1000)], False)]:
     methods = {'stock':lambda:reference(data,table),'native':lambda:render(data,table)}
     if table:
         methods['old'] = lambda:writer(data)
     measure(name, methods)
     measure(name+'_utf8', {'stock':lambda:reference(data,table,True),
+                            'direct':lambda:render(data,table,True,adaptive=False),
                             'flat':lambda:render(data,table).encode(),
                             'native':lambda:render(data,table,True)})

@@ -51,3 +51,16 @@ for key in ['a','🐈',1,False,None,1.5]:
         assert pretty(p,x,{id(x):1},None,1) == _stock(p,x,{id(x):1},None,1)
         assert pretty(p,x,{},1,1) == _stock(p,x,{},1,1)
 print("5000 generated documents plus boundary and singleton checks passed")
+
+# Exercise sample hits, false positives, narrowed spans and long HTML scans.
+for char in ['🐈','a','☀','\ud800','\U0010ffff']:
+    data = ['['+'🐈'*127+char+']']*25
+    check(data,False)
+    check([(0, 'x'*200 + char + '&')],True)
+for i in range(250):
+    text = ''.join(chr(rng.randint(65536,0x10ffff)) for _ in range(140))
+    check(['['+text+']']*17,False)
+for i in [0,64,256]:
+    for char in ['a','&','<','>',"'",'"']:
+        check([(1, 'x'*i+char+'x'*(256-i))],True)
+print("fixed-width, fallback and ASCII escape checks passed")

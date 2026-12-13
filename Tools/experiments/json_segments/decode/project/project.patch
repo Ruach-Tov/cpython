@@ -1,0 +1,274 @@
+--- a/Modules/_json.c
++++ b/Modules/_json.c
+@@ -280,8 +280,15 @@
+ 
+ #include "keys.h"
+ 
++typedef struct {
++    KeyMemo keys;
++    PyObject *fields;  /* borrowed immutable selection, or NULL */
++    int depth;
++    int discard;
++} ScanPlan;
++
+ static PyObject *
+-scan_once_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr);
++scan_once_unicode(PyScannerObject *s, ScanPlan *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr);
+ static PyObject *
+ _build_rval_index_tuple(PyObject *rval, Py_ssize_t idx);
+ static PyObject *
+@@ -1105,7 +1112,7 @@
+ }
+ 
+ static PyObject *
+-_parse_object_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
++_parse_object_unicode(PyScannerObject *s, ScanPlan *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
+ {
+     /* Read a JSON object from PyUnicode pystr.
+     idx is the index of the first character after the opening curly brace.
+@@ -1127,7 +1134,10 @@
+     kind = PyUnicode_KIND(pystr);
+     end_idx = PyUnicode_GET_LENGTH(pystr) - 1;
+ 
+-    if (has_pairs_hook)
++    PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
++    if (memo->discard)
++        rval = Py_NewRef(Py_None);
++    else if (has_pairs_hook)
+         rval = PyList_New(0);
+     else
+         rval = PyDict_New();
+@@ -1139,7 +1149,7 @@
+ 
+     /* only loop if the object is non-empty */
+     if (idx > end_idx || PyUnicode_READ(kind, str, idx) != '}') {
+-        KeyTable *table = key_table(memo, end_idx + 1);
++        KeyTable *table = key_table(&memo->keys, end_idx + 1);
+         size_t pos = 0;
+         while (1) {
+ 
+@@ -1160,7 +1170,7 @@
+                 key = scanstring_unicode(pystr, idx + 1, s->strict, &next_idx);
+                 if (key == NULL)
+                     goto bail;
+-                if (PyDict_SetDefaultRef(memo->dict, key, key, &memokey) < 0) {
++                if (PyDict_SetDefaultRef(memo->keys.dict, key, key, &memokey) < 0) {
+                     goto bail;
+                 }
+                 Py_SETREF(key, memokey);
+@@ -1180,15 +1190,28 @@
+             idx++;
+             while (idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx))) idx++;
+ 
+-            /* read any JSON term */
++            /* Once discarded, all descendants remain validation-only. */
++            int keep = !memo->discard;
++            if (fields) {
++                keep = PySet_Contains(fields, key);
++                if (keep < 0)
++                    goto bail;
++            }
++            int outer = memo->discard;
++            memo->discard = !keep;
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
++            memo->discard = outer;
+             if (val == NULL)
+                 goto bail;
+ 
+             /* The steal below takes our references to both key and val
+                (releasing them on failure).  Only key is reset for the bail
+                path; val is never live there, so it needs no cleanup. */
+-            if (has_pairs_hook) {
++            if (!keep) {
++                Py_CLEAR(key);
++                Py_DECREF(val);
++            }
++            else if (has_pairs_hook) {
+                 PyObject *item = _PyTuple_FromPairSteal(key, val);
+                 key = NULL;
+                 if (item == NULL)
+@@ -1252,7 +1275,7 @@
+ }
+ 
+ static PyObject *
+-_parse_array_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr) {
++_parse_array_unicode(PyScannerObject *s, ScanPlan *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr) {
+     /* Read a JSON array from PyUnicode pystr.
+     idx is the index of the first character after the opening brace.
+     *next_idx_ptr is a return-by-reference index to the first character after
+@@ -1267,7 +1290,7 @@
+     Py_ssize_t next_idx;
+     Py_ssize_t comma_idx;
+ 
+-    rval = PyList_New(0);
++    rval = memo->discard ? Py_NewRef(Py_None) : PyList_New(0);
+     if (rval == NULL)
+         return NULL;
+ 
+@@ -1287,7 +1310,9 @@
+             if (val == NULL)
+                 goto bail;
+ 
+-            if (_PyList_AppendTakeRef((PyListObject *)rval, val) < 0)
++            if (memo->discard)
++                Py_DECREF(val);
++            else if (_PyList_AppendTakeRef((PyListObject *)rval, val) < 0)
+                 goto bail;
+             idx = next_idx;
+ 
+@@ -1379,7 +1404,7 @@
+ }
+ 
+ static PyObject *
+-_match_number_unicode(PyScannerObject *s, PyObject *pystr, Py_ssize_t start, Py_ssize_t *next_idx_ptr) {
++_match_number_unicode(PyScannerObject *s, int discard, PyObject *pystr, Py_ssize_t start, Py_ssize_t *next_idx_ptr) {
+     /* Read a JSON number from PyUnicode pystr.
+     idx is the index of the first character of the number
+     *next_idx_ptr is a return-by-reference index to the first character after
+@@ -1468,6 +1493,13 @@
+     /* The fraction and exponent grammar (including backtracking) has
+        now established the token type and boundary. Hooks get the original
+        spelling, and large integers retain the digit limit and errors. */
++    /* Retain the integer digit limit and any custom conversions. */
++    if (discard && ((is_float && s->parse_float == (PyObject *)&PyFloat_Type) ||
++                    (!is_float && idx - digits <= 19 &&
++                     s->parse_int == (PyObject *)&PyLong_Type))) {
++        *next_idx_ptr = idx;
++        Py_RETURN_NONE;
++    }
+     if (!is_float && s->parse_int == (PyObject *)&PyLong_Type) {
+         if (idx - digits <= 19 && magnitude <= INT64_MAX) {
+             *next_idx_ptr = idx;
+@@ -1520,8 +1552,41 @@
+     return rval;
+ }
+ 
++/* A valid escape need not be decoded in an unused value. Surrogates
++   are permitted individually by the parent scanner. On any doubt let
++   that scanner handle the entire string, including error positions. */
++static inline int
++valid_escape(int kind, const void *str, Py_ssize_t length, Py_ssize_t *pos)
++{
++    Py_ssize_t i = *pos + 1;
++    if (i >= length) {
++        return 0;
++    }
++    switch (PyUnicode_READ(kind, str, i)) {
++        case '"': case '\\': case '/': case 'b': case 'f':
++        case 'n': case 'r': case 't':
++            *pos = i;
++            return 1;
++        case 'u':
++            if (length - i < 5) {
++                return 0;
++            }
++            for (int j = 1; j <= 4; j++) {
++                Py_UCS4 c = PyUnicode_READ(kind, str, i + j);
++                if (!(('0' <= c && c <= '9') || ('a' <= c && c <= 'f') ||
++                      ('A' <= c && c <= 'F'))) {
++                    return 0;
++                }
++            }
++            *pos = i + 4;
++            return 1;
++        default:
++            return 0;
++    }
++}
++
+ static PyObject *
+-scan_once_unicode(PyScannerObject *s, KeyMemo *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
++scan_once_unicode(PyScannerObject *s, ScanPlan *memo, PyObject *pystr, Py_ssize_t idx, Py_ssize_t *next_idx_ptr)
+ {
+     /* Read one JSON term (of any kind) from PyUnicode pystr.
+     idx is the index of the first character of the term
+@@ -1550,14 +1615,27 @@
+ 
+     switch (PyUnicode_READ(kind, str, idx)) {
+         case '"':
+-            /* string */
++            /* The original scanner handles all errors. */
++            if (memo->discard) {
++                for (Py_ssize_t i = idx + 1; i < length; i++) {
++                    Py_UCS4 ch = PyUnicode_READ(kind, str, i);
++                    if (ch == '"') {
++                        *next_idx_ptr = i + 1;
++                        Py_RETURN_NONE;
++                    }
++                    if (ch < 32 || (ch == '\\' && !valid_escape(kind, str, length, &i)))
++                        break;
++                }
++            }
+             return scanstring_unicode(pystr, idx + 1, s->strict, next_idx_ptr);
+         case '{':
+             /* object */
+             if (_Py_EnterRecursiveCall(" while decoding a JSON object "
+                                        "from a unicode string"))
+                 return NULL;
++            memo->depth++;
+             res = _parse_object_unicode(s, memo, pystr, idx + 1, next_idx_ptr);
++            memo->depth--;
+             _Py_LeaveRecursiveCall();
+             return res;
+         case '[':
+@@ -1565,7 +1643,9 @@
+             if (_Py_EnterRecursiveCall(" while decoding a JSON array "
+                                        "from a unicode string"))
+                 return NULL;
++            memo->depth++;
+             res = _parse_array_unicode(s, memo, pystr, idx + 1, next_idx_ptr);
++            memo->depth--;
+             _Py_LeaveRecursiveCall();
+             return res;
+         case 'n':
+@@ -1626,7 +1706,7 @@
+             break;
+     }
+     /* Didn't find a string, object, array, or named constant. Look for a number. */
+-    return _match_number_unicode(s, pystr, idx, next_idx_ptr);
++    return _match_number_unicode(s, memo->discard, pystr, idx, next_idx_ptr);
+ }
+ 
+ static PyObject *
+@@ -1637,8 +1717,10 @@
+     PyObject *rval;
+     Py_ssize_t idx;
+     Py_ssize_t next_idx = -1;
+-    static char *kwlist[] = {"string", "idx", NULL};
+-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On:scan_once", kwlist, &pystr, &idx))
++    PyObject *fields = NULL;
++    static char *kwlist[] = {"string", "idx", "_fields", NULL};
++    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|$O:scan_once", kwlist,
++                                     &pystr, &idx, &fields))
+         return NULL;
+ 
+     if (!PyUnicode_Check(pystr)) {
+@@ -1648,14 +1730,24 @@
+         return NULL;
+     }
+ 
+-    KeyMemo memo = {.dict = PyDict_New()};
+-    if (memo.dict == NULL) {
++    PyScannerObject *s = PyScannerObject_CAST(self);
++    if (fields && (!PyFrozenSet_CheckExact(fields) || s->object_hook != Py_None ||
++                   s->array_hook != Py_None || s->object_pairs_hook != Py_None)) {
++        PyErr_SetString(PyExc_TypeError, "projection requires a frozenset and no container hooks");
++        return NULL;
++    }
++    /* Number the root record and direct children of the root array at
++       depth one. A nested array never starts a second projection. */
++    int array = fields && idx >= 0 && idx < PyUnicode_GET_LENGTH(pystr) &&
++                PyUnicode_READ_CHAR(pystr, idx) == '[';
++    ScanPlan memo = {.keys.dict = PyDict_New(), .fields = fields, .depth = -array};
++    if (memo.keys.dict == NULL) {
+         return NULL;
+     }
+     rval = scan_once_unicode(PyScannerObject_CAST(self),
+                              &memo, pystr, idx, &next_idx);
+-    PyMem_Free(memo.table);
+-    Py_DECREF(memo.dict);
++    PyMem_Free(memo.keys.table);
++    Py_DECREF(memo.keys.dict);
+     if (rval == NULL)
+         return NULL;
+     return _build_rval_index_tuple(rval, next_idx);

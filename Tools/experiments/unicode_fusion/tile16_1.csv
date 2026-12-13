@@ -1,0 +1,9 @@
+method,case,samples,timer,prepare,classify,record
+keep,clean,5877,78,390,364,78
+keep,end,5876,78.0,390.0,546.0,182.0
+keep,middle,5876,78.0,390.0,546.0,182.0
+keep,two,5876,78.0,390.0,546.0,182.0
+compact,clean,5877,78,598,442,78
+compact,end,5876,78.0,624.0,728.0,390.0
+compact,middle,5876,78.0,702.0,754.0,390.0
+compact,two,5876,78.0,728.0,754.0,416.0

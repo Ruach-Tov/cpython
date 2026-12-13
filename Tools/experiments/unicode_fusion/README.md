@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [the Weave ensemble](ENSEMBLE.md) for pre-bytecode baselines, holdouts and string-lifetime measurements.
+
 See [line and screen probes](SCREENS.md) for six repeatable text rendering workloads.
 
 See [reusable Weave plans](WEAVE.md) for compile-once templates, guarded binding and the measured reuse threshold.

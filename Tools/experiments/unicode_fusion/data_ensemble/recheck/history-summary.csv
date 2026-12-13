@@ -1,0 +1,3 @@
+case,method,stock_ns,prior_ns,speedup,low,high,stock_peak,prior_peak
+json_shared,v5,92741.11,60924.12,1.503,1.416,1.695,32842,16503
+json_distinct,v5,105352.04,68612.7,1.501,1.337,1.656,32842,16503

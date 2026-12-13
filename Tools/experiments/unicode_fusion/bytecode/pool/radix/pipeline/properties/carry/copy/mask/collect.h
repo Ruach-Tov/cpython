@@ -7,6 +7,8 @@ typedef struct {
     int retire;
 } Checks;
 
+#include "dispatch/compile.h"
+
 #ifdef VECTOR_COPY
 __attribute__((target("avx512f,avx512bw,avx512vbmi")))
 static inline unsigned
@@ -57,6 +59,7 @@ lookup_blocks(const unsigned char *src, unsigned char *dst, Py_ssize_t n,
 }
 
 #include "retire/remaining.h"
+#include "dispatch/execute.h"
 #endif
 
 static inline void
@@ -74,7 +77,10 @@ lookup_part(Checks *checks, PyObject *s, PyObject *out, Py_ssize_t pos)
     if (have_lookup && sk == 1 && dk <= 1 && n >= 64) {
         i = n - n % 64;
         unsigned char *target = dst ? (unsigned char *)dst + pos : NULL;
-        if (checks->retire && i >= 256) {
+        if (checks->retire == 3 && i >= 256) {
+            checks->hits |= dispatch_blocks(src, target, i, checks);
+        }
+        else if (checks->retire && i >= 256) {
             checks->hits |= remaining_blocks(src, target, i, checks);
         }
         else {

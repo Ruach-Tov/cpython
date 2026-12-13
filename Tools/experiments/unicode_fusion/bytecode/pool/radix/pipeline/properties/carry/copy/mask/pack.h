@@ -1,5 +1,5 @@
 /* Compare strategies with the same conversion, call and result conventions. */
-enum Strategy { COPY_MASK, SCAN_MASK, REPEAT_SCAN, ALPHABET_MASK, AUTO_MASK, PROBE_MASK, RETIRE_MASK };
+enum Strategy { COPY_MASK, SCAN_MASK, REPEAT_SCAN, ALPHABET_MASK, AUTO_MASK, PROBE_MASK, RETIRE_MASK, DISPATCH_MASK };
 
 static PyObject *
 run_pack(PyObject *ctx, PyObject *const *args, Py_ssize_t n)
@@ -68,16 +68,17 @@ pack(PyObject *self, PyObject *args)
         PyErr_SetString(PyExc_ValueError, "expected tuple of one to eight policies");
         return NULL;
     }
-    static const char *const modes[] = {"copy", "scan", "repeat", "alphabet", "auto", "probe", "retire"};
+    static const char *const modes[] = {"copy", "scan", "repeat", "alphabet", "auto", "probe", "retire", "dispatch"};
     int mode = 0;
-    while (mode <= RETIRE_MASK && strcmp(strategy, modes[mode]) != 0) {
+    while (mode <= DISPATCH_MASK && strcmp(strategy, modes[mode]) != 0) {
         mode++;
     }
-    if (mode > RETIRE_MASK) {
+    if (mode > DISPATCH_MASK) {
         PyErr_SetString(PyExc_ValueError, "unknown policy strategy");
         return NULL;
     }
-    unsigned char table[136] = {0};
+    unsigned char table[HEADER_BYTES + 256 * ENTRY_BYTES];
+    memset(table, 0, HEADER_BYTES);
     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(policies); i++) {
         PyObject *fn = PyTuple_GET_ITEM(policies, i);
         if (!is_policy(fn)) {
@@ -95,12 +96,52 @@ pack(PyObject *self, PyObject *args)
         }
         table[128+i] = single < 0 ? 255 : single;
     }
+    Py_ssize_t size = HEADER_BYTES;
+    if (mode == DISPATCH_MASK) {
+        unsigned states = 1u << PyTuple_GET_SIZE(policies);
+        memset(table + HEADER_BYTES, 0, states * ENTRY_BYTES);
+        compile_states(table, states - 1);
+        size += states * ENTRY_BYTES;
+    }
     PyObject *ctx = Py_BuildValue("(Oy#i)", policies, (const char *)table,
-                                  (Py_ssize_t)sizeof(table), mode);
+                                  size, mode);
     if (!ctx) {
         return NULL;
     }
     PyObject *fn = PyCFunction_New(&packed_fn, ctx);
     Py_DECREF(ctx);
     return fn;
+}
+
+/* Diagnostic only. State number is the remaining bit mask. */
+static PyObject *
+describe_states(PyObject *self, PyObject *fn)
+{
+    if (!PyCFunction_Check(fn) ||
+        PyCFunction_GET_FUNCTION(fn) != packed_fn.ml_meth) {
+        PyErr_SetString(PyExc_TypeError, "expected a packed classifier");
+        return NULL;
+    }
+    PyObject *ctx = PyCFunction_GET_SELF(fn);
+    if (PyLong_AsLong(PyTuple_GET_ITEM(ctx, 2)) != DISPATCH_MASK) {
+        PyErr_SetString(PyExc_ValueError, "expected dispatch mode");
+        return NULL;
+    }
+    const unsigned char *table = (const unsigned char *)PyBytes_AS_STRING(PyTuple_GET_ITEM(ctx, 1));
+    static const char *const names[] = {"unreachable", "done", "byte", "pair", "range", "packed"};
+    Py_ssize_t n = 1 << PyTuple_GET_SIZE(PyTuple_GET_ITEM(ctx, 0));
+    PyObject *result = PyTuple_New(n);
+    if (!result) {
+        return NULL;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        const unsigned char *e = entry_for(table, (unsigned)i);
+        PyObject *desc = Py_BuildValue("(sii)", names[e[0]], e[1], e[2]);
+        if (!desc) {
+            Py_DECREF(result);
+            return NULL;
+        }
+        PyTuple_SET_ITEM(result, i, desc);
+    }
+    return result;
 }

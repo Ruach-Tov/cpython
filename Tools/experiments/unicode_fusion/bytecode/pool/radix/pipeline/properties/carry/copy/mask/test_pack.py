@@ -30,7 +30,7 @@ class Packed(unittest.TestCase):
     def check(self, sep, fields, sets=rules):
         expected = reference(sep,fields,sets)
         policies = tuple(map(p.policy,sets))
-        for mode in (*modes, 'probe', 'retire'):
+        for mode in (*modes, 'probe', 'retire', 'dispatch'):
             bits,text = p.pack(policies, mode)(sep,fields)
             self.assertIs(type(text),str)
             self.assertEqual((bits,text),expected,mode)
@@ -105,7 +105,7 @@ class Packed(unittest.TestCase):
                 return S('x')
         q = p.policy('x')
         before = sys.getrefcount(q)
-        for mode in (*modes, 'probe', 'retire'):
+        for mode in (*modes, 'probe', 'retire', 'dispatch'):
             run = p.pack((q,q),mode)
             self.assertEqual(run('',(Value(0),)),(3,'x'))
             log.clear()

@@ -104,3 +104,5 @@ shortcut and ran at 0.59x on early64k. With the shortcut the ratio was
 scans available. These results do not justify replacing all scans.
 
 [Incremental retirement](retire/README.md) tests removing satisfied rules and specializing the remaining search.
+
+[Dispatch by remaining mask](dispatch/README.md) compiles reachable search states and measures the opt-in executor.

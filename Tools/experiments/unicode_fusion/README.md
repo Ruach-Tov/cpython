@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [native producer appends](NATIVE.md) for the descriptor-free C interface and small-document results.
+
 See [composing producer plans](COMMON.md) for the shared JSON, HTML and Unicode builder.
 See [native assembly and destination selection](STRATEGIES.md) for the follow-up measurements.
 

@@ -12,7 +12,7 @@ field name, glyph range or cell type is configured. It uses the
   points to the candidate methods. Ordinary Python bytecode is retained
   as the fallback. No native pointers, class identities or offsets are saved.
 * The [loader](weave_cache.py) stores these code objects in a checked-hash
-  .pyc with a separate opt-weave1bo0 filename at optimization level zero.
+  .pyc with a separate opt-weave1co0 filename at optimization level zero.
   Levels 1 and 2 get their own caches. Bump the cache discriminator when
   changing the lowering or metadata schema. Warm imports read and hash the
   source but do not parse it. Standard imports use a separate cache.
@@ -37,10 +37,11 @@ and _requests on PYTHONPATH for the allocation benchmark. From this directory
 ```bash
 set -e
 export W="$PIPELINE" WEAVE_MODE=indexed PYTHONHASHSEED=1 CACHES="$(mktemp -d)"
+bash build_boundary.sh
 export PYTHONPATH="$PWD/..:$PYTHONPATH"
 "$W" -X pycache_prefix="$CACHES/check" smoke.py
 "$W" -X pycache_prefix="$CACHES/check" smoke.py
-"$W" -X pycache_prefix="$CACHES/test" test_pyc.py
+"$W" -X pycache_prefix="$CACHES/test" -m unittest test_pyc test_boundary
 ```
 
 The first smoke process should compile 12 Plotille modules. The second
@@ -120,3 +121,11 @@ Nine subprocess tests passed including same-size source invalidation
 with preserved timestamp, a truncated cache, no-write operation, ordinary
 import isolation, cell class changes, property changes, keyword errors,
 side effects and exception order. Smoke checks also ran at -O and -OO.
+
+## Trimmed lengths and safe startup
+
+[Boundary queries](boundary/README.md) now use the same import hook and
+module index. Build both extensions before enabling the hook. The finder
+excludes this directory tree and the parent derive.py even under broader
+real paths. Imports needed during cold analysis bypass the hook on the
+compiling thread. This leaves bootstrap dependencies unoptimized.

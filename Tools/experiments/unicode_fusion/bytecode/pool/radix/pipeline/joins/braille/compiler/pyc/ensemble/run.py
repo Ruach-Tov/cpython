@@ -22,7 +22,8 @@ def worker(build, audit):
         sys.path[:0]=[str(here.parent),str(here.parents[1])]
         from weave_cache import enable, stats
         from link import Site
-        enable(*os.environ['PYTHONPATH'].split(os.pathsep)[:-1])
+        roots = os.environ["PYTHONPATH"].split(os.pathsep)
+        enable(*(roots if os.getenv("WEAVE_BROAD_AUDIT") and audit else roots[:-1]))
     sys.path[:0]=[str(radix/'inputs'),str(radix.parents[1])]
     from workloads import schedule
     from measure import cases,digest

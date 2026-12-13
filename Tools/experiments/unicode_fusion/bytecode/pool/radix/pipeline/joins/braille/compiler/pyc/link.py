@@ -149,7 +149,10 @@ class Site:
 def install(code, namespace):
     # The module index references the same code objects used by MAKE_FUNCTION.
     for c in record(code):
-        if type(c) is types.CodeType:
+        if type(c) is str and c in ('strip','lstrip','rstrip'):
+            import _boundary
+            namespace['_weave_length_'+c] = getattr(_boundary,c)
+        elif type(c) is types.CodeType:
             desc = record(c)
             if desc and desc[0]=='render':
                 namespace[desc[-1]] = Site(c)

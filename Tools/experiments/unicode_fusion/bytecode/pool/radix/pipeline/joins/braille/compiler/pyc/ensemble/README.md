@@ -54,9 +54,10 @@ Follow the parent build and dependency setup, including _requests,
 _properties and _weave_joins. CONTROL and W are absolute paths to stock
 and Pipeline. Use PYTHONPATH in this order: printer dependencies, screen
 dependencies, holdout dependencies, Cave and finally the unicode_fusion
-harness. Only the four application roots are enabled. Including the
-harness directory would also cover the compiler itself, which currently
-causes a circular import of analyze on cold startup. Run with assertions.
+harness. The original run excluded the harness after a cold circular import.
+The loader now excludes its own implementation. Build _boundary as in the
+[parent instructions](../README.md). Set WEAVE_BROAD_AUDIT=1 for audit
+compiler to include the harness root too. Run with assertions.
 
 ```bash
 set -e

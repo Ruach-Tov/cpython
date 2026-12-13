@@ -35,7 +35,7 @@ class Checks(unittest.TestCase):
     def test_restart(self):
         self.child("""
 assert stats==dict(compiled=1,cached=0)
-assert 'weave1bo' in m.__spec__.cached and Path(m.__spec__.cached).exists()
+assert 'weave1co' in m.__spec__.cached and Path(m.__spec__.cached).exists()
 assert not site.bound
 assert b.display()=='AB' and not site.bound
 assert b.display()=='AB' and site.hits==1

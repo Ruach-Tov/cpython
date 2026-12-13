@@ -98,9 +98,48 @@ def describe(fn):
     return consumer(params,body)
 
 
+class Boundary(ast.NodeTransformer):
+    """Fuse only literal strip arguments. Preserve len-before-receiver order."""
+    def __init__(self):
+        self.used = set()
+
+    def visit_FunctionDef(self, node):
+        # Do not rewrite annotations (including postponed string forms).
+        for statement in node.body:
+            self.visit(statement)
+        return node
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_AnnAssign(self, node):
+        if node.value:
+            node.value = self.visit(node.value)
+        return node
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if not (name(node.func,'len') and len(node.args)==1 and not node.keywords):
+            return node
+        inner = node.args[0]
+        if not (isinstance(inner,ast.Call) and isinstance(inner.func,ast.Attribute)
+                and inner.func.attr in ('strip','rstrip','lstrip')
+                and not inner.keywords and len(inner.args)<=1):
+            return node
+        if inner.args:
+            c = inner.args[0]
+            if not (isinstance(c,ast.Constant) and (c.value is None or
+                    (type(c.value) is str and len(c.value)==1))):
+                return node
+        op = inner.func.attr
+        self.used.add(op)
+        helper = ast.copy_location(ast.Name('_weave_length_'+op,ast.Load()),node)
+        return ast.copy_location(ast.Call(helper,[node.func,inner.func.value,*inner.args],[]),node)
+
+
 def lower(source, path, tag):
     # Conservative throughput filter. Unusual syntax can miss optimization.
-    if not ((b'chr' in source and b'__str__' in source) or
+    boundaries = b'len' in source and b'strip' in source and b'_weave_' not in source
+    if not (boundaries or (b'chr' in source and b'__str__' in source) or
             (b'join' in source and b'map' in source) or
             b'property' in source or b'is None' in source):
         return compile(source,path,'exec',dont_inherit=True)
@@ -131,11 +170,16 @@ def lower(source, path, tag):
                 fn.body[-1:-1] = guard.body
                 desc += (key,)
             records[(fn.name,line)] = desc
+    if boundaries:
+        lower_lengths = Boundary()
+        lower_lengths.visit(tree)
+        if lower_lengths.used:
+            records[None] = tuple(sorted(lower_lengths.used))
     code = compile(tree,path,'exec',dont_inherit=True)
     if not records:
         return code
 
-    sites = []
+    sites = list(records.get(None,()))
     def attach(c):
         consts = tuple(attach(x) if type(x) is types.CodeType else x for x in c.co_consts)
         desc = records.get((c.co_name,c.co_firstlineno))

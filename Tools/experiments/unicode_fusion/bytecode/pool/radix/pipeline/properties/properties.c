@@ -306,7 +306,15 @@ prove(PyObject *self, PyObject *args)
     Py_RETURN_TRUE;
 }
 
+#include "carry/copy/fuse.h"
+
 static PyMethodDef methods[] = {
+    {"fused", _PyCFunction_CAST(fused), METH_FASTCALL, "Copy and collect ASCII membership."},
+    {"one_policy", _PyCFunction_CAST(one_policy), METH_FASTCALL, "Return (clean, output) for one compiled policy."},
+    {"adaptive", _PyCFunction_CAST(adaptive), METH_FASTCALL, "Choose fusion or join then scan for one policy."},
+    {"separate", _PyCFunction_CAST(separate), METH_FASTCALL, "Join then collect ASCII membership."},
+    {"portable", _PyCFunction_CAST(portable), METH_FASTCALL, "Scalar fused control."},
+    {"scan", _PyCFunction_CAST(fast_scan), METH_FASTCALL, "Test an exact string against one policy."},
     {"defer", _PyCFunction_CAST(defer_join), METH_FASTCALL, "Plan a join or decline with None."},
     {"eager", _PyCFunction_CAST(eager), METH_FASTCALL, "Eager control for deferred join."},
     {"translator", translator, METH_VARARGS, "Bind a policy and live table to unary translation."},
@@ -323,5 +331,9 @@ static struct PyModuleDef module = {
 PyMODINIT_FUNC
 PyInit__properties(void)
 {
+#ifdef VECTOR_COPY
+    have_shifts = __builtin_cpu_supports("avx512f");
+    have_lookup = __builtin_cpu_supports("avx512vbmi") && __builtin_cpu_supports("avx512bw");
+#endif
     return init_plans() < 0 ? NULL : PyModule_Create(&module);
 }

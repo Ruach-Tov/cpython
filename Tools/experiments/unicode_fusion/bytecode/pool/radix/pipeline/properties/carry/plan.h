@@ -59,8 +59,8 @@ static void
 plan_dealloc(PyObject *self)
 {
     Plan *plan = (Plan *)self;
-    Py_DECREF(plan->sep);
-    Py_DECREF(plan->fields);
+    Py_XDECREF(plan->sep);
+    Py_XDECREF(plan->fields);
     Py_XDECREF(plan->result);
     PyObject_Del(self);
 }

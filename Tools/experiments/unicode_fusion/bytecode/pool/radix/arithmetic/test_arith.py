@@ -1,4 +1,5 @@
 import dis
+import importlib.util
 import gc
 import marshal
 import random
@@ -33,8 +34,10 @@ def outcome(fn, arg):
 
 class Native(unittest.TestCase):
     def test_codegen(self):
+        magic = int.from_bytes(importlib.util.MAGIC_NUMBER[:2], "little")
+        expected = {53714: [1, 1, 0, 2], 53715: [8, 8, 4, 5]}[magic]
         self.assertEqual([op.arg for op in dis.get_instructions(clock)
-                          if op.opname == "WEAVE_ARITH"][:4], [1, 1, 0, 2])
+                          if op.opname == "WEAVE_ARITH"][:4], expected)
         for fn in (lambda s: int(s[:2]) - 3, lambda s: int(s[:len(s)]) * 3,
                    lambda s: int(s[:2]) + s, lambda s: s * 3):
             self.assertNotIn('WEAVE_ARITH', [op.opname for op in dis.get_instructions(fn)])

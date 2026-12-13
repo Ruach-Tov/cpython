@@ -1,0 +1,20 @@
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -766,6 +766,7 @@
+     int64_t b = weave_operand(right);
+     PyObject *result;
+     if (a != INT_MIN && b != INT_MIN) {
++        if (getenv("WEAVE_COUNT")) fputc(dest == WEAVE_OBJECT ? 'F' : 'T', stderr);
+         int64_t value = op == WEAVE_MUL ? a * b : a + b;
+         if (dest == WEAVE_NATIVE && value >= -INT_MAX && value <= INT_MAX &&
+             value >= -(INTPTR_MAX >> Py_TAGGED_SHIFT) &&
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -929,6 +929,7 @@
+             }
+             _PyStackRef ref = fields[used++];
+             bool tagged = PyStackRef_IsTaggedInt(ref);
++            if (tagged && getenv("WEAVE_COUNT")) fputc('R', stderr);
+             PyObject *v = tagged ? NULL : PyStackRef_AsPyObjectBorrow(ref);
+             if (tagged || (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v))) {
+                 if (!_PyLong_IsCompact((PyLongObject *)item)) {

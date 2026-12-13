@@ -1,5 +1,7 @@
 # Weave slice parsing and integer rendering
 
+The [composed pipeline](pipeline/README.md) connects native arithmetic to integer presentation in f-strings.
+
 The [arithmetic experiment](arithmetic/README.md) carries parsed integers through guarded addition and multiplication.
 
 The [input ensemble](inputs/README.md) adds profiling, an amortization printer and an optional implicit-decimal patch.

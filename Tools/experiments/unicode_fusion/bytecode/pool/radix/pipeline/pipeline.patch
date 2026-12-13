@@ -1,0 +1,150 @@
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53714  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53715  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Include/internal/pycore_opcode_utils.h
++++ b/Include/internal/pycore_opcode_utils.h
+@@ -8,6 +8,15 @@
+ #  error "this header requires Py_BUILD_CORE define"
+ #endif
+ 
++// WEAVE_ARITH: bits 0..1 select the destination, 2..7 the operation.
++// Destinations 2 and 3 are reserved. A native request may fall back.
++#define WEAVE_DEST_MASK 3
++#define WEAVE_NATIVE 0
++#define WEAVE_OBJECT 1
++#define WEAVE_OP_SHIFT 2
++#define WEAVE_ADD 1
++#define WEAVE_MUL 2
++
+ #define MAX_REAL_OPCODE 254
+ 
+ #define IS_WITHIN_OPCODE_RANGE(opcode) \
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -2474,26 +2474,32 @@
+ 
+         // Keep the original evaluation boundary for every user callback.
+         tier1 inst(WEAVE_FIELD, (value -- result)) {
+-            PyObject *v = PyStackRef_AsPyObjectBorrow(value);
+-            PyObject *part;
+-            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
+-                part = Py_NewRef(v);
++            if (PyStackRef_IsTaggedInt(value)) {
++                result = value;
++                DEAD(value);
+             }
+             else {
+-                PyObject *program = GETITEM(FRAME_CO_CONSTS, oparg);
+-                if (!PyTuple_CheckExact(program) || PyTuple_GET_SIZE(program) != 2) {
+-                    PyErr_SetString(PyExc_SystemError, "invalid Weave field");
+-                    part = NULL;
++                PyObject *v = PyStackRef_AsPyObjectBorrow(value);
++                PyObject *part;
++                if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++                    part = Py_NewRef(v);
+                 }
+                 else {
+-                    PyObject *s = PyTuple_GET_ITEM(program, 0);
+-                    part = s == Py_None && PyUnicode_CheckExact(v)
+-                        ? Py_NewRef(v) : PyObject_Format(v, s == Py_None ? NULL : s);
++                    PyObject *program = GETITEM(FRAME_CO_CONSTS, oparg);
++                    if (!PyTuple_CheckExact(program) || PyTuple_GET_SIZE(program) != 2) {
++                        PyErr_SetString(PyExc_SystemError, "invalid Weave field");
++                        part = NULL;
++                    }
++                    else {
++                        PyObject *s = PyTuple_GET_ITEM(program, 0);
++                        part = s == Py_None && PyUnicode_CheckExact(v)
++                            ? Py_NewRef(v) : PyObject_Format(v, s == Py_None ? NULL : s);
++                    }
+                 }
++                DECREF_INPUTS();
++                ERROR_IF(part == NULL);
++                result = PyStackRef_FromPyObjectSteal(part);
+             }
+-            DECREF_INPUTS();
+-            ERROR_IF(part == NULL);
+-            result = PyStackRef_FromPyObjectSteal(part);
+         }
+ 
+         tier1 inst(BUILD_WEAVE, (fields[(oparg & 15) + 1] -- result)) {
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -751,15 +751,23 @@
+     return PyStackRef_AsPyObjectNew(ref);
+ }
+ 
++#include "pycore_opcode_utils.h"
++
+ static inline _PyStackRef
+ weave_arith(_PyStackRef left, _PyStackRef right, int flags)
+ {
++    int op = flags >> WEAVE_OP_SHIFT;
++    int dest = flags & WEAVE_DEST_MASK;
++    if ((op != WEAVE_ADD && op != WEAVE_MUL) || dest > WEAVE_OBJECT) {
++        PyErr_SetString(PyExc_SystemError, "invalid WEAVE_ARITH operand");
++        return PyStackRef_NULL;
++    }
+     int64_t a = weave_operand(left);
+     int64_t b = weave_operand(right);
+     PyObject *result;
+     if (a != INT_MIN && b != INT_MIN) {
+-        int64_t value = (flags & 1) ? a * b : a + b;
+-        if (!(flags & 2) && value >= -INT_MAX && value <= INT_MAX &&
++        int64_t value = op == WEAVE_MUL ? a * b : a + b;
++        if (dest == WEAVE_NATIVE && value >= -INT_MAX && value <= INT_MAX &&
+             value >= -(INTPTR_MAX >> Py_TAGGED_SHIFT) &&
+             value <= (INTPTR_MAX >> Py_TAGGED_SHIFT)) {
+             return PyStackRef_TagInt((intptr_t)value);
+@@ -769,7 +777,7 @@
+     else {
+         PyObject *x = weave_box(left);
+         PyObject *y = x ? weave_box(right) : NULL;
+-        result = y ? ((flags & 1) ? PyNumber_Multiply(x, y) : PyNumber_Add(x, y)) : NULL;
++        result = y ? (op == WEAVE_MUL ? PyNumber_Multiply(x, y) : PyNumber_Add(x, y)) : NULL;
+         Py_XDECREF(y);
+         Py_XDECREF(x);
+     }
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4369,7 +4369,8 @@
+     }
+     RETURN_IF_ERROR(codegen_weave_arithmetic(c, e->v.BinOp.left, false));
+     RETURN_IF_ERROR(codegen_weave_arithmetic(c, e->v.BinOp.right, false));
+-    int flags = (e->v.BinOp.op == Mult) | (final ? 2 : 0);
++    int op = e->v.BinOp.op == Mult ? WEAVE_MUL : WEAVE_ADD;
++    int flags = (op << WEAVE_OP_SHIFT) | (final ? WEAVE_OBJECT : WEAVE_NATIVE);
+     ADDOP_I(c, LOC(e), WEAVE_ARITH, flags);
+     return SUCCESS;
+ }
+@@ -4486,6 +4487,7 @@
+         field->v.FormattedValue.conversion != -1 ||
+         (field->v.FormattedValue.value->kind != Name_kind &&
+          field->v.FormattedValue.value->kind != Subscript_kind &&
++         !weave_arithmetic(field->v.FormattedValue.value, 8) &&
+          !weave_parse_base(field->v.FormattedValue.value))) {
+         return 0;
+     }
+@@ -4563,7 +4565,13 @@
+             RETURN_IF_ERROR(codegen_weave_parse(c, value, radix, field, index, false));
+         }
+         else {
+-            VISIT(c, expr, value);
++            if (value->kind == BinOp_kind) {
++                // weave_program verified the complete arithmetic tree.
++                RETURN_IF_ERROR(codegen_weave_arithmetic(c, value, false));
++            }
++            else {
++                VISIT(c, expr, value);
++            }
+             ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
+         }
+     }

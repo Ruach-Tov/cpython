@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include "builder.h"
 
 /* An example native caller compiled separately from the builder. */
@@ -112,4 +113,194 @@ fusion_prompt(PyObject *module, PyObject *const *args, Py_ssize_t n)
     }
     CavePrompt ctx = {args[1], args[2]};
     return fusion_build(PyModule_GetState(module), args[0] == Py_True, append_prompt, &ctx);
+}
+
+/* A reusable producer owns only exact strings. A slot can refer to a
+   positional index or to a keyword. Its cache never points into a call. */
+enum { AUTO_FIELD = FORMAT_FLOAT + 1 };
+typedef struct {
+    PyObject *string;  /* literal, keyword, or NULL for positional */
+    Py_ssize_t index;
+    uint16_t op, cached;
+    int param;
+} FieldSlot;
+
+typedef struct {
+    PyObject_VAR_HEAD
+    FusionDefaults defaults;
+    PyObject *fmt;
+    int fallback;
+    FieldSlot slots[];
+} WeavePlan;
+
+typedef struct {
+    WeavePlan *plan;
+    PyObject *const *args;
+    Py_ssize_t nargs;
+    PyObject *names;
+} Binding;
+
+static void
+plan_dealloc(WeavePlan *p)
+{
+    for (Py_ssize_t i = 0; i < Py_SIZE(p); i++) {
+        Py_XDECREF(p->slots[i].string);
+    }
+    Py_DECREF(p->fmt);
+    Py_DECREF(p->defaults.item_separator);
+    Py_DECREF(p->defaults.key_separator);
+    PyObject_Del(p);
+}
+
+static PyObject *
+lookup_field(Binding *in, FieldSlot *slot)
+{
+    if (!slot->string) {
+        return slot->index < in->nargs ? in->args[slot->index] : NULL;
+    }
+    if (!in->names) return NULL;
+    for (Py_ssize_t j = 0; j < PyTuple_GET_SIZE(in->names); j++) {
+        PyObject *key = PyTuple_GET_ITEM(in->names, j);
+        if (!PyUnicode_CheckExact(key)) return NULL;
+        if (key == slot->string || PyUnicode_Compare(key, slot->string) == 0) {
+            return in->args[in->nargs + j];
+        }
+    }
+    return NULL;
+}
+
+static int
+append_bound(FusionBuilder *b, void *ctx)
+{
+    Binding *in = ctx;
+    WeavePlan *p = in->plan;
+    for (Py_ssize_t i = 0; i < Py_SIZE(p); i++) {
+        FieldSlot *slot = &p->slots[i];
+        if (slot->op == TEXT) {
+            APPEND(fusion_append(b, TEXT, slot->string));
+            continue;
+        }
+        PyObject *v = lookup_field(in, slot);
+        if (!v) return 0;
+        if (slot->op != AUTO_FIELD) {
+            APPEND(fusion_field(b, slot->op, v, slot->param));
+            continue;
+        }
+        /* fusion_field guards the cached type and parameter on every call.
+           A decline has appended nothing for this empty spec. */
+        if (slot->cached) {
+            int rc = fusion_field(b, slot->cached, v, slot->param);
+            if (rc < 0) return -1;
+            if (rc) continue;
+        }
+        int op;
+        if (PyLong_CheckExact(v)) op = FORMAT_DECIMAL;
+        else if (PyFloat_CheckExact(v)) op = FORMAT_FLOAT;
+        else if (PyUnicode_CheckExact(v)) op = FORMAT_STRING;
+        else return 0;
+        if (op == slot->cached) return 0;
+        int param = op == FORMAT_FLOAT ? -1 : 0;
+        APPEND(fusion_field(b, op, v, param));
+        slot->cached = op;
+        slot->param = param;
+    }
+    return 1;
+}
+
+static PyObject *
+plan_run(WeavePlan *p, PyObject *const *args, Py_ssize_t n, PyObject *names, int utf8)
+{
+    if (!p->fallback) {
+        Binding in = {p, args, n, names};
+        PyObject *result = fusion_build(&p->defaults, utf8, append_bound, &in);
+        if (result != Py_None) return result;
+        Py_DECREF(result);
+    }
+    /* No callbacks ran on the speculative path. Replay once with CPython,
+       including original argument errors and strict UTF-8 failures. */
+    PyObject *method = PyObject_GetAttrString(p->fmt, "format");
+    if (!method) return NULL;
+    PyObject *s = PyObject_Vectorcall(method, args, n, names);
+    Py_DECREF(method);
+    if (!s || !utf8) return s;
+    PyObject *data = PyUnicode_AsUTF8String(s);
+    Py_DECREF(s);
+    return data;
+}
+
+static PyObject *
+plan_render(WeavePlan *p, PyObject *const *args, Py_ssize_t n, PyObject *names)
+{
+    return plan_run(p, args, n, names, 0);
+}
+
+static PyObject *
+plan_utf8(WeavePlan *p, PyObject *const *args, Py_ssize_t n, PyObject *names)
+{
+    return plan_run(p, args, n, names, 1);
+}
+
+static PyMethodDef plan_methods[] = {
+    {"render", _PyCFunction_CAST(plan_render), METH_FASTCALL | METH_KEYWORDS, NULL},
+    {"render_utf8", _PyCFunction_CAST(plan_utf8), METH_FASTCALL | METH_KEYWORDS, NULL},
+    {NULL}
+};
+
+static PyTypeObject PlanType = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "weave.Plan",
+    .tp_basicsize = offsetof(WeavePlan, slots),
+    .tp_itemsize = sizeof(FieldSlot),
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_DISALLOW_INSTANTIATION,
+    .tp_dealloc = (destructor)plan_dealloc,
+    .tp_methods = plan_methods,
+};
+
+PyObject *
+fusion_bind_plan(PyObject *module, PyObject *args)
+{
+    PyObject *fmt, *code;
+    if (!PyArg_ParseTuple(args, "OO:_bind_plan", &fmt, &code)) return NULL;
+    if (!PyUnicode_CheckExact(fmt) || (code != Py_None && !PyTuple_CheckExact(code))) {
+        PyErr_SetString(PyExc_TypeError, "expected exact format string and instruction tuple or None");
+        return NULL;
+    }
+    if (PyType_Ready(&PlanType) < 0) return NULL;
+    Py_ssize_t n = code == Py_None ? 0 : PyTuple_GET_SIZE(code);
+    if (n > (PY_SSIZE_T_MAX - (Py_ssize_t)sizeof(WeavePlan)) / (Py_ssize_t)sizeof(FieldSlot)) {
+        return PyErr_NoMemory();
+    }
+    WeavePlan *p = PyObject_NewVar(WeavePlan, &PlanType, n);
+    if (!p) return NULL;
+    FusionDefaults *d = PyModule_GetState(module);
+    p->defaults.item_separator = Py_NewRef(d->item_separator);
+    p->defaults.key_separator = Py_NewRef(d->key_separator);
+    p->fmt = Py_NewRef(fmt);
+    p->fallback = code == Py_None;
+    memset(p->slots, 0, n * sizeof(FieldSlot));
+    for (Py_ssize_t i = 0; i < n; i++) {
+        FieldSlot *slot = &p->slots[i];
+        PyObject *row = PyTuple_GET_ITEM(code, i);
+        if (!PyTuple_CheckExact(row) || PyTuple_GET_SIZE(row) != 3) goto invalid;
+        PyObject *op = PyTuple_GET_ITEM(row, 0), *key = PyTuple_GET_ITEM(row, 1);
+        PyObject *arg = PyTuple_GET_ITEM(row, 2);
+        if (!PyLong_CheckExact(op) || !PyLong_CheckExact(arg)) goto invalid;
+        long tag = PyLong_AsLong(op);
+        if (tag != TEXT && (tag < FORMAT_DECIMAL || tag > AUTO_FIELD)) goto invalid;
+        long param = PyLong_AsLong(arg);
+        if (PyErr_Occurred() || param < -64 || param > 64) goto invalid;
+        slot->op = tag;
+        slot->param = param;
+        if (PyUnicode_CheckExact(key)) slot->string = Py_NewRef(key);
+        else if (tag != TEXT && PyLong_CheckExact(key)) {
+            slot->index = PyLong_AsSsize_t(key);
+            if (slot->index < 0) goto invalid;
+        }
+        else goto invalid;
+    }
+    return (PyObject *)p;
+invalid:
+    Py_DECREF(p);
+    if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid Weave instruction");
+    return NULL;
 }

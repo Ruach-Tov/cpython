@@ -31,38 +31,50 @@ def escaped_html(program):
 FORMAT_DECIMAL, FORMAT_STRING, FORMAT_FLOAT = range(7, 10)
 
 
-def field(obj, spec='', conversion=None):
-    """Bind one already-evaluated field. Never defer a Python callback."""
-    if conversion is not None:
-        obj = {'s': str, 'r': repr, 'a': ascii}[conversion](obj)
+def _lower(kind, spec):
+    """Return a guarded opcode and parameter without formatting any value."""
     if type(spec) is str:
-        if type(obj) is int and obj.bit_length() <= 64:
+        if kind is int:
             width = spec.removesuffix('d')
             if not width:
-                return ((FORMAT_DECIMAL, (obj, 0)),)
+                return FORMAT_DECIMAL, 0
             if (len(width) <= 3 and width.startswith('0') and
                     width.isascii() and width.isdecimal() and int(width) <= 64):
-                return ((FORMAT_DECIMAL, (obj, int(width))),)
-        elif type(obj) is str:
+                return FORMAT_DECIMAL, int(width)
+        elif kind is str:
             width = spec.removesuffix('s')
             if not width:
-                return ((FORMAT_STRING, (obj, 0)),)
+                return FORMAT_STRING, 0
             right = width.startswith('>')
             if width.startswith(('<', '>')):
                 width = width[1:]
             if (1 <= len(width) <= 2 and not width.startswith('0') and
                     width.isascii() and width.isdecimal() and int(width) <= 64):
-                return ((FORMAT_STRING, (obj, int(width) if right else -int(width))),)
-        elif type(obj) is float:
-            if not spec and math.isfinite(obj):
-                return ((FORMAT_FLOAT, (obj, -1)),)
+                return FORMAT_STRING, int(width) if right else -int(width)
+        elif kind is float:
+            if not spec:
+                return FORMAT_FLOAT, -1
             if spec == 'f':
-                return ((FORMAT_FLOAT, (obj, 6)),)
+                return FORMAT_FLOAT, 6
             if spec.startswith('.') and spec.endswith('f'):
                 digits = spec[1:-1]
                 if (1 <= len(digits) <= 2 and digits.isascii() and
                         digits.isdecimal() and int(digits) <= 17):
-                    return ((FORMAT_FLOAT, (obj, int(digits))),)
+                    return FORMAT_FLOAT, int(digits)
+    return None
+
+
+def field(obj, spec='', conversion=None):
+    """Bind one already-evaluated field. Never defer a Python callback."""
+    if conversion is not None:
+        obj = {'s': str, 'r': repr, 'a': ascii}[conversion](obj)
+    kind = type(obj)
+    lowered = _lower(kind, spec)
+    if lowered is not None:
+        op, param = lowered
+        if not ((kind is int and obj.bit_length() > 64) or
+                (kind is float and param == -1 and not math.isfinite(obj))):
+            return ((op, (obj, param)),)
     # Normalize str subclasses without invoking an overridden __str__.
     return text(str.__str__(format(obj, spec)))
 

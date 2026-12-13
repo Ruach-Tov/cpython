@@ -533,11 +533,13 @@ compose(PyObject *mod, PyObject *args)
     return fusion_build(PyModule_GetState(mod), bytes, append_descriptors, program);
 }
 
+extern PyObject *fusion_bind_plan(PyObject *, PyObject *);
 extern PyObject *fusion_prompt(PyObject *, PyObject *const *, Py_ssize_t);
 extern PyObject *fusion_native(PyObject *, PyObject *const *, Py_ssize_t);
 extern PyObject *fusion_page(PyObject *, PyObject *const *, Py_ssize_t);
 
 static PyMethodDef common_methods[] = {
+    {"_bind_plan", fusion_bind_plan, METH_VARARGS, NULL},
     {"cave_prompt", _PyCFunction_CAST(fusion_prompt), METH_FASTCALL, NULL},
     {"native", _PyCFunction_CAST(fusion_native), METH_FASTCALL, NULL},
     {"page", _PyCFunction_CAST(fusion_page), METH_FASTCALL, NULL},

@@ -1,0 +1,171 @@
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53712  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53713  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -1120,13 +1120,19 @@
+             int parsed = -1;
+             if (PyStackRef_AsPyObjectBorrow(func) == (PyObject *)&PyLong_Type &&
+                 _PyFrame_GetCode(frame)->_co_monitoring == NULL) {
+-                parsed = weave_parse_digits(obj, lo, hi, oparg);
++                parsed = weave_parse_digits(obj, lo, hi, oparg & 63);
+             }
+-            PyObject *value;
+-            if (parsed >= 0) {
++            bool unboxed = (oparg & 64) != 0;
++#if SIZEOF_VOID_P < 8
++            if (unboxed && parsed > (INTPTR_MAX >> Py_TAGGED_SHIFT)) {
++                parsed = -1;
++            }
++#endif
++            PyObject *value = NULL;
++            if (parsed >= 0 && !unboxed) {
+                 value = PyLong_FromLong(parsed);
+             }
+-            else {
++            else if (parsed < 0) {
+                 PyObject *slice = PySlice_New(lo, hi, NULL);
+                 value = slice ? PyObject_GetItem(obj, slice) : NULL;
+                 Py_XDECREF(slice);
+@@ -1134,13 +1140,14 @@
+             PyStackRef_CLOSE(stop);
+             PyStackRef_CLOSE(start);
+             PyStackRef_CLOSE(source);
+-            if (value == NULL) {
++            bool tagged = unboxed && parsed >= 0;
++            if (!tagged && value == NULL) {
+                 PyStackRef_CLOSE(func);
+                 ERROR_IF(true);
+             }
+             retained = func;
+             DEAD(func);
+-            part = PyStackRef_FromPyObjectSteal(value);
++            part = tagged ? PyStackRef_TagInt(parsed) : PyStackRef_FromPyObjectSteal(value);
+             fast = parsed >= 0 ? PyStackRef_True : PyStackRef_False;
+         }
+ 
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -917,15 +917,18 @@
+             if (used >= count) {
+                 return NULL;
+             }
+-            PyObject *v = PyStackRef_AsPyObjectBorrow(fields[used++]);
+-            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++            _PyStackRef ref = fields[used++];
++            bool tagged = PyStackRef_IsTaggedInt(ref);
++            PyObject *v = tagged ? NULL : PyStackRef_AsPyObjectBorrow(ref);
++            if (tagged || (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v))) {
+                 PyObject *spec = PyTuple_GET_ITEM(item, 1);
+                 if (pos > 55 || !PyLong_CheckExact(spec) ||
+                     !_PyLong_IsCompact((PyLongObject *)spec)) {
+                     return NULL;
+                 }
+                 int32_t pair[] = {(int32_t)_PyLong_CompactValue((PyLongObject *)spec),
+-                                  (int32_t)_PyLong_CompactValue((PyLongObject *)v)};
++                                  tagged ? (int32_t)PyStackRef_UntagInt(ref) :
++                                           (int32_t)_PyLong_CompactValue((PyLongObject *)v)};
+                 key->bytes[pos++] = 255;
+                 memcpy(key->bytes + pos, pair, sizeof(pair));
+                 pos += sizeof(pair);
+@@ -970,7 +973,7 @@
+         goto invalid;
+     }
+     int n = (int)PyTuple_GET_SIZE(plan);
+-    if (n == 1 && count == 1) {
++    if (n == 1 && count == 1 && !PyStackRef_IsTaggedInt(fields[0])) {
+         // A lone field normally returns the exact result of __format__.
+         PyObject *v = PyStackRef_AsPyObjectBorrow(fields[0]);
+         if (PyUnicode_Check(v)) {
+@@ -1002,9 +1005,10 @@
+             if (!PyLong_CheckExact(item) || used >= count) {
+                 goto invalid;
+             }
+-            PyObject *v = PyStackRef_AsPyObjectBorrow(fields[used]);
+-            used++;
+-            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++            _PyStackRef ref = fields[used++];
++            bool tagged = PyStackRef_IsTaggedInt(ref);
++            PyObject *v = tagged ? NULL : PyStackRef_AsPyObjectBorrow(ref);
++            if (tagged || (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v))) {
+                 if (!_PyLong_IsCompact((PyLongObject *)item)) {
+                     goto invalid;
+                 }
+@@ -1022,7 +1026,8 @@
+                 if (width > 64) {
+                     goto invalid;
+                 }
+-                int x = (int)_PyLong_CompactValue((PyLongObject *)v);
++                int x = tagged ? (int)PyStackRef_UntagInt(ref) :
++                                 (int)_PyLong_CompactValue((PyLongObject *)v);
+                 p->text = NULL;
+                 p->negative = x < 0;
+                 p->magnitude = x < 0 ? -x : x;
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4292,7 +4292,7 @@
+ }
+ 
+ static int
+-codegen_weave_parse(compiler *c, expr_ty e, int radix)
++codegen_weave_parse(compiler *c, expr_ty e, int radix, expr_ty field, Py_ssize_t program)
+ {
+     expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
+     expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
+@@ -4301,7 +4301,8 @@
+     RETURN_IF_ERROR(codegen_slice_two_parts(c, sub->v.Subscript.slice));
+     NEW_JUMP_TARGET_LABEL(c, ordinary);
+     NEW_JUMP_TARGET_LABEL(c, done);
+-    ADDOP_I(c, LOC(sub), WEAVE_PARSE, radix);
++    // Bit 6 permits an unboxed integer only when BUILD_WEAVE is its consumer.
++    ADDOP_I(c, LOC(sub), WEAVE_PARSE, radix | (field ? 64 : 0));
+     ADDOP_JUMP(c, NO_LOCATION, POP_JUMP_IF_FALSE, ordinary);
+     ADDOP_I(c, NO_LOCATION, SWAP, 2);
+     ADDOP(c, NO_LOCATION, POP_TOP);
+@@ -4311,6 +4312,9 @@
+     ADDOP_I(c, NO_LOCATION, SWAP, 2);
+     VISIT(c, expr, base);
+     ADDOP_I(c, LOC(e), CALL, 2);
++    if (field) {
++        ADDOP_I(c, LOC(field), WEAVE_FIELD, program);
++    }
+     USE_LABEL(c, done);
+     return SUCCESS;
+ }
+@@ -4321,7 +4325,7 @@
+     RETURN_IF_ERROR(codegen_validate_keywords(c, e->v.Call.keywords));
+     int radix = weave_parse_base(e);
+     if (radix) {
+-        return codegen_weave_parse(c, e, radix);
++        return codegen_weave_parse(c, e, radix, NULL, -1);
+     }
+     int ret = maybe_optimize_method_call(c, e);
+     if (ret < 0) {
+@@ -4496,10 +4500,17 @@
+             continue;
+         }
+         expr_ty field = asdl_seq_GET(parts, i);
+-        VISIT(c, expr, field->v.FormattedValue.value);
+         Py_ssize_t index = _PyCompile_AddConst(c, programs[i]);
+         RETURN_IF_ERROR(index);
+-        ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
++        expr_ty value = field->v.FormattedValue.value;
++        int radix = weave_parse_base(value);
++        if (radix) {
++            RETURN_IF_ERROR(codegen_weave_parse(c, value, radix, field, index));
++        }
++        else {
++            VISIT(c, expr, value);
++            ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
++        }
+     }
+     PyObject *plan = PyTuple_New(n);
+     if (plan == NULL) {

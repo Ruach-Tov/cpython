@@ -1,0 +1,392 @@
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53710  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53712  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -1112,6 +1112,38 @@
+             res = PyStackRef_FromPyObjectSteal(res_o);
+         }
+ 
++        // Keep the callable on the stack until the fast/ordinary split.
++        tier1 inst(WEAVE_PARSE, (func, source, start, stop -- retained, part, fast)) {
++            PyObject *obj = PyStackRef_AsPyObjectBorrow(source);
++            PyObject *lo = PyStackRef_AsPyObjectBorrow(start);
++            PyObject *hi = PyStackRef_AsPyObjectBorrow(stop);
++            int parsed = -1;
++            if (PyStackRef_AsPyObjectBorrow(func) == (PyObject *)&PyLong_Type &&
++                _PyFrame_GetCode(frame)->_co_monitoring == NULL) {
++                parsed = weave_parse_digits(obj, lo, hi, oparg);
++            }
++            PyObject *value;
++            if (parsed >= 0) {
++                value = PyLong_FromLong(parsed);
++            }
++            else {
++                PyObject *slice = PySlice_New(lo, hi, NULL);
++                value = slice ? PyObject_GetItem(obj, slice) : NULL;
++                Py_XDECREF(slice);
++            }
++            PyStackRef_CLOSE(stop);
++            PyStackRef_CLOSE(start);
++            PyStackRef_CLOSE(source);
++            if (value == NULL) {
++                PyStackRef_CLOSE(func);
++                ERROR_IF(true);
++            }
++            retained = func;
++            DEAD(func);
++            part = PyStackRef_FromPyObjectSteal(value);
++            fast = parsed >= 0 ? PyStackRef_True : PyStackRef_False;
++        }
++
+         macro(BINARY_SLICE) = _SPECIALIZE_BINARY_SLICE + _BINARY_SLICE;
+ 
+         specializing op(_SPECIALIZE_STORE_SLICE, (v, container, start, stop -- v, container, start, stop)) {
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -892,6 +892,67 @@
+     return res;
+ }
+ 
++// Keys are a sequence of length-prefixed ASCII spans and tagged numeric
++// fields (format, width and signed value). Equal keys imply equal bytes.
++// Always allocate a fresh result. Keep neither user objects nor addresses.
++typedef struct {
++    unsigned char size;
++    unsigned char bytes[64];
++} WeaveKey;
++
++typedef struct {
++    WeaveKey key;
++    unsigned char length;
++    char result[64];
++} WeaveRender;
++
++static WeaveRender *
++weave_render_slot(_PyStackRef *fields, int count, PyObject *plan, WeaveKey *key)
++{
++    static _Py_thread_local WeaveRender cache[32];
++    int pos = 0, used = 0;
++    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(plan); i++) {
++        PyObject *item = PyTuple_GET_ITEM(plan, i);
++        if (PyTuple_CheckExact(item) && PyTuple_GET_SIZE(item) == 2) {
++            if (used >= count) {
++                return NULL;
++            }
++            PyObject *v = PyStackRef_AsPyObjectBorrow(fields[used++]);
++            if (PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++                PyObject *spec = PyTuple_GET_ITEM(item, 1);
++                if (pos > 55 || !PyLong_CheckExact(spec) ||
++                    !_PyLong_IsCompact((PyLongObject *)spec)) {
++                    return NULL;
++                }
++                int32_t pair[] = {(int32_t)_PyLong_CompactValue((PyLongObject *)spec),
++                                  (int32_t)_PyLong_CompactValue((PyLongObject *)v)};
++                key->bytes[pos++] = 255;
++                memcpy(key->bytes + pos, pair, sizeof(pair));
++                pos += sizeof(pair);
++                continue;
++            }
++            item = v;
++        }
++        if (!PyUnicode_CheckExact(item) || !PyUnicode_IS_ASCII(item) ||
++            PyUnicode_GET_LENGTH(item) >= 64 - pos) {
++            return NULL;
++        }
++        int len = (int)PyUnicode_GET_LENGTH(item);
++        key->bytes[pos++] = (unsigned char)len;
++        memcpy(key->bytes + pos, PyUnicode_1BYTE_DATA(item), len);
++        pos += len;
++    }
++    if (!pos || used != count) {
++        return NULL;
++    }
++    key->size = (unsigned char)pos;
++    uint32_t h = 0;
++    for (int i = 0; i < pos; i++) {
++        h = h * 31 + key->bytes[i];
++    }
++    return &cache[(h * 2654435761U) >> 27];
++}
++
+ /* Borrow the immutable tape and the guarded stack operands. No callbacks
+    between sizing and filling the exact Unicode result. */
+ PyObject *
+@@ -902,6 +963,7 @@
+         Py_ssize_t length;
+         unsigned int magnitude;
+         int negative;
++        unsigned char shift, upper;
+     } Span;
+     Span spans[16];
+     if (!PyTuple_CheckExact(plan) || PyTuple_GET_SIZE(plan) > 16) {
+@@ -915,6 +977,20 @@
+             return Py_NewRef(v);
+         }
+     }
++    static _Py_thread_local int enabled = -1;
++    if (enabled < 0) {
++        enabled = Py_GETENV("WEAVE_RENDER_CACHE") != NULL;
++    }
++    WeaveKey key;
++    WeaveRender *slot = enabled ? weave_render_slot(fields, count, plan, &key) : NULL;
++    if (slot && slot->key.size == key.size &&
++        memcmp(slot->key.bytes, key.bytes, key.size) == 0) {
++        PyObject *hit = PyUnicode_New(slot->length, 127);
++        if (hit && slot->length) {
++            memcpy(PyUnicode_1BYTE_DATA(hit), slot->result, slot->length);
++        }
++        return hit;
++    }
+     int used = 0;
+     Py_ssize_t total = 0;
+     Py_UCS4 maximum = 127;
+@@ -932,8 +1008,18 @@
+                 if (!_PyLong_IsCompact((PyLongObject *)item)) {
+                     goto invalid;
+                 }
+-                int width = (int)_PyLong_CompactValue((PyLongObject *)item);
+-                if (width < 0 || width > 64) {
++                int format = (int)_PyLong_CompactValue((PyLongObject *)item);
++                int width = format & 255;
++                int code = format >> 8;
++                p->upper = code == 'X';
++                switch (code) {
++                    case 0: p->shift = 0; break;
++                    case 'x': case 'X': p->shift = 4; break;
++                    case 'b': p->shift = 1; break;
++                    case 'o': p->shift = 3; break;
++                    default: goto invalid;
++                }
++                if (width > 64) {
+                     goto invalid;
+                 }
+                 int x = (int)_PyLong_CompactValue((PyLongObject *)v);
+@@ -941,8 +1027,15 @@
+                 p->negative = x < 0;
+                 p->magnitude = x < 0 ? -x : x;
+                 int digits = 1;
+-                for (unsigned int m = p->magnitude; m >= 10; m /= 10) {
+-                    digits++;
++                if (p->shift) {
++                    for (unsigned int m = p->magnitude >> p->shift; m; m >>= p->shift) {
++                        digits++;
++                    }
++                }
++                else {
++                    for (unsigned int m = p->magnitude; m >= 10; m /= 10) {
++                        digits++;
++                    }
+                 }
+                 p->length = Py_MAX(width, digits + p->negative);
+             }
+@@ -996,14 +1089,31 @@
+                 pos++;
+             }
+             unsigned int m = p->magnitude;
+-            for (Py_ssize_t j = end; j > pos; ) {
+-                j--;
+-                PyUnicode_WRITE(kind, data, j, '0' + m % 10);
+-                m /= 10;
++            if (p->shift) {
++                const char *alphabet = p->upper ? "0123456789ABCDEF" : "0123456789abcdef";
++                unsigned int mask = (1U << p->shift) - 1;
++                for (Py_ssize_t j = end; j > pos; ) {
++                    j--;
++                    PyUnicode_WRITE(kind, data, j, alphabet[m & mask]);
++                    m >>= p->shift;
++                }
++            }
++            else {
++                for (Py_ssize_t j = end; j > pos; ) {
++                    j--;
++                    PyUnicode_WRITE(kind, data, j, '0' + m % 10);
++                    m /= 10;
++                }
+             }
+         }
+         pos = end;
+     }
++    if (slot && total > 0 && total <= 64 && maximum == 127) {
++        memcpy(slot->key.bytes, key.bytes, key.size);
++        memcpy(slot->result, data, total);
++        slot->length = (unsigned char)total;
++        slot->key.size = key.size;
++    }
+     return res;
+ invalid:
+     PyErr_SetString(PyExc_SystemError, "invalid Weave plan");
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -686,3 +686,58 @@
+ 
+ #define CALL_TP_ITERITEM_NO_ESCAPE(ITER, INDEX) \
+     Py_TYPE(ITER)->_tp_iteritem((ITER), (INDEX))
++
++// Experimental, bounded scalar cache. No Python references or object addresses.
++typedef struct {
++    uint64_t digits;
++    int value;
++    unsigned char base, length;
++} WeaveNumber;
++
++static inline int
++weave_parse_digits(PyObject *s, PyObject *lo, PyObject *hi, int base)
++{
++    if (!PyUnicode_CheckExact(s) || !PyUnicode_IS_ASCII(s) ||
++        (lo != Py_None && (!PyLong_CheckExact(lo) || !_PyLong_IsCompact((PyLongObject *)lo))) ||
++        (hi != Py_None && (!PyLong_CheckExact(hi) || !_PyLong_IsCompact((PyLongObject *)hi))) ||
++        base < 2 || base > 36) {
++        return -1;
++    }
++    Py_ssize_t n = PyUnicode_GET_LENGTH(s);
++    Py_ssize_t a = lo == Py_None ? 0 : _PyLong_CompactValue((PyLongObject *)lo);
++    Py_ssize_t b = hi == Py_None ? n : _PyLong_CompactValue((PyLongObject *)hi);
++    if (a < 0) {
++        a = Py_MAX(0, a + n);
++    }
++    b = b < 0 ? b + n : Py_MIN(b, n);
++    if (b <= a || b - a > 8) {
++        return -1;
++    }
++    const Py_UCS1 *p = PyUnicode_1BYTE_DATA(s) + a;
++    static _Py_thread_local int enabled = -1;
++    static _Py_thread_local WeaveNumber cache[64];
++    if (enabled < 0) {
++        enabled = Py_GETENV("WEAVE_NUMBER_CACHE") != NULL;
++    }
++    WeaveNumber *slot = NULL;
++    uint64_t key = 0;
++    if (enabled) {
++        memcpy(&key, p, b - a);
++        slot = &cache[((key ^ base) * UINT64_C(11400714819323198485)) >> 58];
++        if (slot->base == base && slot->length == b - a && slot->digits == key) {
++            return slot->value;
++        }
++    }
++    int value = 0;
++    for (Py_ssize_t i = 0; i < b - a; i++) {
++        int d = _PyLong_DigitValue[p[i]];
++        if (d >= base || value > (INT_MAX - d) / base) {
++            return -1;
++        }
++        value = value * base + d;
++    }
++    if (slot) {
++        *slot = (WeaveNumber){key, value, (unsigned char)base, (unsigned char)(b - a)};
++    }
++    return value;
++}
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4267,10 +4267,62 @@
+     return SUCCESS;
+ }
+ 
++// Only a syntactic candidate. The loaded callable is guarded at execution.
++static int
++weave_parse_base(expr_ty e)
++{
++    if (e->kind != Call_kind || e->v.Call.func->kind != Name_kind ||
++        asdl_seq_LEN(e->v.Call.args) != 2 || asdl_seq_LEN(e->v.Call.keywords) ||
++        !_PyUnicode_EqualToASCIIString(e->v.Call.func->v.Name.id, "int")) {
++        return 0;
++    }
++    expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
++    expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
++    if (sub->kind != Subscript_kind || sub->v.Subscript.value->kind != Name_kind ||
++        sub->v.Subscript.slice->kind != Slice_kind || sub->v.Subscript.slice->v.Slice.step ||
++        base->kind != Constant_kind || !PyLong_CheckExact(base->v.Constant.value)) {
++        return 0;
++    }
++    PyLongObject *val = (PyLongObject *)base->v.Constant.value;
++    if (!_PyLong_IsCompact(val)) {
++        return 0;
++    }
++    int radix = (int)_PyLong_CompactValue(val);
++    return radix >= 2 && radix <= 36 ? radix : 0;
++}
++
++static int
++codegen_weave_parse(compiler *c, expr_ty e, int radix)
++{
++    expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
++    expr_ty base = asdl_seq_GET(e->v.Call.args, 1);
++    VISIT(c, expr, e->v.Call.func);
++    VISIT(c, expr, sub->v.Subscript.value);
++    RETURN_IF_ERROR(codegen_slice_two_parts(c, sub->v.Subscript.slice));
++    NEW_JUMP_TARGET_LABEL(c, ordinary);
++    NEW_JUMP_TARGET_LABEL(c, done);
++    ADDOP_I(c, LOC(sub), WEAVE_PARSE, radix);
++    ADDOP_JUMP(c, NO_LOCATION, POP_JUMP_IF_FALSE, ordinary);
++    ADDOP_I(c, NO_LOCATION, SWAP, 2);
++    ADDOP(c, NO_LOCATION, POP_TOP);
++    ADDOP_JUMP(c, NO_LOCATION, JUMP, done);
++    USE_LABEL(c, ordinary);
++    ADDOP(c, NO_LOCATION, PUSH_NULL);
++    ADDOP_I(c, NO_LOCATION, SWAP, 2);
++    VISIT(c, expr, base);
++    ADDOP_I(c, LOC(e), CALL, 2);
++    USE_LABEL(c, done);
++    return SUCCESS;
++}
++
+ static int
+ codegen_call(compiler *c, expr_ty e)
+ {
+     RETURN_IF_ERROR(codegen_validate_keywords(c, e->v.Call.keywords));
++    int radix = weave_parse_base(e);
++    if (radix) {
++        return codegen_weave_parse(c, e, radix);
++    }
+     int ret = maybe_optimize_method_call(c, e);
+     if (ret < 0) {
+         return ERROR;
+@@ -4343,10 +4395,17 @@
+         return -1;
+     }
+     const Py_UCS1 *p = PyUnicode_1BYTE_DATA(s);
+-    if (n == 1 && p[0] == 'd') {
+-        return 0;
++    // Low byte is minimum width. Upper byte selects output digits.
++    int format;
++    switch (p[n-1]) {
++        case 'd': format = 0; break;
++        case 'x': case 'X': case 'b': case 'o': format = p[n-1] << 8; break;
++        default: return -1;
++    }
++    if (n == 1) {
++        return format;
+     }
+-    if (p[0] != '0' || p[n-1] != 'd') {
++    if (p[0] != '0') {
+         return -1;
+     }
+     int width = 0;
+@@ -4356,7 +4415,7 @@
+         }
+         width = width * 10 + p[i] - '0';
+     }
+-    return width <= 64 ? width : -1;
++    return width <= 64 ? (format | width) : -1;
+ }
+ 
+ // Borrow from the compiler until all code objects have been assembled.
+@@ -4367,7 +4426,8 @@
+     if (field->kind != FormattedValue_kind ||
+         field->v.FormattedValue.conversion != -1 ||
+         (field->v.FormattedValue.value->kind != Name_kind &&
+-         field->v.FormattedValue.value->kind != Subscript_kind)) {
++         field->v.FormattedValue.value->kind != Subscript_kind &&
++         !weave_parse_base(field->v.FormattedValue.value))) {
+         return 0;
+     }
+     expr_ty spec = field->v.FormattedValue.format_spec;

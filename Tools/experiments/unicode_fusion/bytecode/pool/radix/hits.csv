@@ -1,0 +1,16 @@
+case,number_hits,number_misses,render_hits,render_misses
+parse2,3352,744,0,0
+parse6,0,4096,0,0
+decimal11,8568,3720,2608,1488
+decimal4096,5385,6903,0,4096
+binary11,4096,0,2606,1490
+binary4096,0,4096,0,4096
+hex11,4096,0,2606,1490
+hex4096,0,4096,0,4096
+prompt,0,0,0,4096
+color,8568,3720,3352,744
+rain,18630,1065,6564,1
+wide11,4096,0,1862,2234
+wide4096,0,4096,0,4096
+fallback,0,0,0,0
+base36,0,4096,0,0

@@ -1,0 +1,36 @@
+--- a/Python/ceval.c
++++ b/Python/ceval.c
+@@ -988,6 +988,7 @@
+     WeaveRender *slot = enabled ? weave_render_slot(fields, count, plan, &key) : NULL;
+     if (slot && slot->key.size == key.size &&
+         memcmp(slot->key.bytes, key.bytes, key.size) == 0) {
++        fputc(82, stderr);
+         PyObject *hit = PyUnicode_New(slot->length, 127);
+         if (hit && slot->length) {
+             memcpy(PyUnicode_1BYTE_DATA(hit), slot->result, slot->length);
+@@ -1113,6 +1114,7 @@
+         }
+         pos = end;
+     }
++    if (slot) { fputc(114, stderr); }
+     if (slot && total > 0 && total <= 64 && maximum == 127) {
+         memcpy(slot->key.bytes, key.bytes, key.size);
+         memcpy(slot->result, data, total);
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -725,6 +725,7 @@
+         memcpy(&key, p, b - a);
+         slot = &cache[((key ^ base) * UINT64_C(11400714819323198485)) >> 58];
+         if (slot->base == base && slot->length == b - a && slot->digits == key) {
++            fputc(78, stderr);
+             return slot->value;
+         }
+     }
+@@ -737,6 +738,7 @@
+         value = value * base + d;
+     }
+     if (slot) {
++        fputc(110, stderr);
+         *slot = (WeaveNumber){key, value, (unsigned char)base, (unsigned char)(b - a)};
+     }
+     return value;

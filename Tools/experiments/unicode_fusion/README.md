@@ -1,5 +1,9 @@
 # Private Unicode assembly on stock CPython
 
+> The Analytical Engine weaves algebraical patterns just as the Jacquard loom weaves flowers and leaves.
+>
+> — Ada Lovelace, [Note A to *Sketch of the Analytical Engine*](https://www.fourmilab.ch/babbage/sketch.html) (1843)
+
 See [Weave compiler experiment](bytecode/README.md) for compile-time f-string plans, lifetime checks and paired CPython 3.16 runs.
 
 See [the Weave ensemble](ENSEMBLE.md) for pre-bytecode baselines, holdouts and string-lifetime measurements.

@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [Colossal Cave prompt replay](CAVE.md) for a deterministic interactive text workload.
+
 See [variable-width SIMD packing](VARIABLE.md) for bounded scratch, exceptional tiles and comparisons with unicode-fusion-v2.
 
 See [SIMD across field boundaries](LANES.md) for grouped classification and replay of 16- and 32-byte slices.

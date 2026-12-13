@@ -1,0 +1,208 @@
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53710  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53711  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -2448,6 +2448,47 @@
+             result = PyStackRef_FromPyObjectSteal(part);
+         }
+ 
++        tier1 inst(WEAVE_SUBSCR, (source -- result)) {
++            PyObject *obj = PyStackRef_AsPyObjectSteal(source);
++            DEAD(source);
++            PyObject *part = weave_subscript(obj, GETITEM(FRAME_CO_CONSTS, oparg), NULL);
++            ERROR_IF(part == NULL);
++            result = PyStackRef_FromPyObjectSteal(part);
++        }
++
++        tier1 inst(WEAVE_SAVE, (source -- owner, result)) {
++            PyObject *obj = PyStackRef_AsPyObjectSteal(source);
++            DEAD(source);
++            PyObject *saved = NULL;
++            PyObject *part = weave_subscript(obj, GETITEM(FRAME_CO_CONSTS, oparg), &saved);
++            ERROR_IF(part == NULL);
++            owner = PyStackRef_FromPyObjectSteal(saved);
++            result = PyStackRef_FromPyObjectSteal(part);
++        }
++
++        tier1 inst(WEAVE_REUSE, (owner, prior, source -- first, result)) {
++            PyObject *obj = PyStackRef_AsPyObjectSteal(source);
++            PyObject *saved = PyStackRef_AsPyObjectSteal(owner);
++            PyObject *previous = PyStackRef_AsPyObjectSteal(prior);
++            INPUTS_DEAD();
++            PyObject *part;
++            if (saved != Py_None && obj == saved) {
++                part = Py_NewRef(previous);
++                Py_DECREF(obj);
++                Py_DECREF(saved);
++            }
++            else {
++                Py_DECREF(saved);
++                part = weave_subscript(obj, GETITEM(FRAME_CO_CONSTS, oparg), NULL);
++            }
++            if (part == NULL) {
++                Py_DECREF(previous);
++                ERROR_IF(true);
++            }
++            first = PyStackRef_FromPyObjectSteal(previous);
++            result = PyStackRef_FromPyObjectSteal(part);
++        }
++
+         tier1 inst(BUILD_WEAVE, (fields[(oparg & 15) + 1] -- result)) {
+             PyObject *s = _Py_BuildWeave(fields, (oparg & 15) + 1,
+                                          GETITEM(FRAME_CO_CONSTS, oparg >> 4));
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4407,6 +4407,24 @@
+     return 1;
+ }
+ 
++// Only fold literal nonnegative compact integer keys. Other subscriptions
++// keep the regular compiler path, including slice and index evaluation.
++static PyObject *
++weave_index(expr_ty field)
++{
++    expr_ty sub = field->v.FormattedValue.value;
++    if (sub->kind != Subscript_kind || sub->v.Subscript.value->kind != Name_kind ||
++        sub->v.Subscript.slice->kind != Constant_kind) {
++        return NULL;
++    }
++    PyObject *key = sub->v.Subscript.slice->v.Constant.value;
++    if (PyLong_CheckExact(key) && _PyLong_IsCompact((PyLongObject *)key)
++        && _PyLong_CompactValue((PyLongObject *)key) >= 0) {
++        return key;
++    }
++    return NULL;
++}
++
+ static int
+ codegen_weave(compiler *c, expr_ty e)
+ {
+@@ -4431,15 +4449,58 @@
+     if (!count || (n == 1 && PyLong_AsLong(PyTuple_GET_ITEM(programs[0], 1)) <= 1)) {
+         return 0;
+     }
++    int reuse = -1;
+     for (int i = 0; i < n; i++) {
+         if (programs[i] == NULL) {
+             continue;
+         }
+         expr_ty field = asdl_seq_GET(parts, i);
+-        VISIT(c, expr, field->v.FormattedValue.value);
+-        Py_ssize_t index = _PyCompile_AddConst(c, programs[i]);
++        expr_ty value = field->v.FormattedValue.value;
++        PyObject *key = weave_index(field);
++        if (key == NULL) {
++            VISIT(c, expr, value);
++            Py_ssize_t index = _PyCompile_AddConst(c, programs[i]);
++            RETURN_IF_ERROR(index);
++            ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
++            continue;
++        }
++        // Reload the name even for a possible hit. A formatter can rebind it.
++        expr_ty source = value->v.Subscript.value;
++        VISIT(c, expr, source);
++        PyObject *entry = PyTuple_Pack(2, key, programs[i]);
++        if (entry == NULL) {
++            return ERROR;
++        }
++        Py_ssize_t index = _PyCompile_AddConst(c, entry);
++        Py_DECREF(entry);
+         RETURN_IF_ERROR(index);
+-        ADDOP_I(c, LOC(field), WEAVE_FIELD, index);
++        int opcode = WEAVE_SUBSCR;
++        if (i == reuse) {
++            opcode = WEAVE_REUSE;
++        }
++        else {
++            // Disjoint pairs of consecutive fields, ignoring literal text.
++            int j = i + 1;
++            while (j < n && programs[j] == NULL) {
++                j++;
++            }
++            // Restrict memoization to function locals. A custom locals
++            // mapping can hand out a fresh temporary tuple on each load.
++            if (j < n && SYMTABLE_ENTRY(c)->ste_type == FunctionBlock &&
++                PyDict_GetItemWithError(METADATA(c)->u_varnames, source->v.Name.id)) {
++                expr_ty next = asdl_seq_GET(parts, j);
++                PyObject *other = weave_index(next);
++                if (other != NULL &&
++                    _PyLong_CompactValue((PyLongObject *)key) ==
++                    _PyLong_CompactValue((PyLongObject *)other) &&
++                    next->v.FormattedValue.value->v.Subscript.value->v.Name.id ==
++                    source->v.Name.id) {
++                    opcode = WEAVE_SAVE;
++                    reuse = j;
++                }
++            }
++        }
++        ADDOP_I(c, LOC(value), opcode, index);
+     }
+     PyObject *plan = PyTuple_New(n);
+     if (plan == NULL) {
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -686,3 +686,55 @@
+ 
+ #define CALL_TP_ITERITEM_NO_ESCAPE(ITER, INDEX) \
+     Py_TYPE(ITER)->_tp_iteritem((ITER), (INDEX))
++
++// Consume an owned container before formatting. Save only exact tuples
++// whose selected item is an exact compact integer. A NULL saved pointer
++// requests no caching. No borrowed pointer survives a user callback.
++static inline PyObject *
++weave_subscript(PyObject *container, PyObject *entry, PyObject **saved)
++{
++    if (!PyTuple_CheckExact(entry) || PyTuple_GET_SIZE(entry) != 2) {
++        goto invalid;
++    }
++    PyObject *key = PyTuple_GET_ITEM(entry, 0);
++    PyObject *program = PyTuple_GET_ITEM(entry, 1);
++    if (!PyLong_CheckExact(key) || !_PyLong_IsCompact((PyLongObject *)key) ||
++        !PyTuple_CheckExact(program) || PyTuple_GET_SIZE(program) != 2) {
++        goto invalid;
++    }
++    Py_ssize_t index = _PyLong_CompactValue((PyLongObject *)key);
++    PyObject *v;
++    if (PyTuple_CheckExact(container) && index >= 0 && index < PyTuple_GET_SIZE(container)) {
++        v = Py_NewRef(PyTuple_GET_ITEM(container, index));
++        if (saved && PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) {
++            *saved = container;
++            return v;
++        }
++    }
++    else {
++        v = PyObject_GetItem(container, key);
++    }
++    Py_DECREF(container);
++    if (v == NULL) {
++        return NULL;
++    }
++    PyObject *spec = PyTuple_GET_ITEM(program, 0);
++    if ((PyLong_CheckExact(v) && _PyLong_IsCompact((PyLongObject *)v)) ||
++        (spec == Py_None && PyUnicode_CheckExact(v))) {
++        if (saved) {
++            *saved = Py_NewRef(Py_None);
++        }
++        return v;
++    }
++    PyObject *text = PyObject_Format(v, spec == Py_None ? NULL : spec);
++    Py_DECREF(v);
++    if (saved && text != NULL) {
++        *saved = Py_NewRef(Py_None);
++    }
++    return text;
++
++invalid:
++    Py_DECREF(container);
++    PyErr_SetString(PyExc_SystemError, "invalid Weave subscript");
++    return NULL;
++}

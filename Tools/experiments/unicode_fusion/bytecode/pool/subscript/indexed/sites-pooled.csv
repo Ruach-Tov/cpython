@@ -1,0 +1,16 @@
+case,n,FORMAT_SIMPLE,FORMAT_WITH_SPEC,BUILD_STRING,WEAVE_FIELD,BUILD_WEAVE,format,join
+integer,4096,0,0,0,4096,4096,0,0
+prompt,727,0,0,0,1454,727,0,0
+cave_long,1,0,0,0,0,0,40,0
+cave_perfect,1,0,0,0,0,0,2,0
+tqdm,128,0,384,128,1536,384,256,0
+figlet,16,0,0,0,0,0,0,1336
+chart,16,0,0,0,0,0,352,368
+braille,16,32,0,16,16,16,448,1664
+fire,16,0,0,0,0,0,0,400
+matrix,64,19695,171,6622,26260,6565,0,1600
+logging,256,0,0,0,0,0,0,0
+ipython,16,0,0,0,0,0,0,0
+jinja,32,0,0,0,0,0,0,32
+pygments,16,0,0,0,0,0,0,1536
+rich,8,776,0,160,144,72,0,504

@@ -1,0 +1,11 @@
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4486,7 +4486,7 @@
+             }
+             // Restrict memoization to function locals. A custom locals
+             // mapping can hand out a fresh temporary tuple on each load.
+-            if (j < n && SYMTABLE_ENTRY(c)->ste_type == FunctionBlock &&
++            if (0 && j < n && SYMTABLE_ENTRY(c)->ste_type == FunctionBlock &&
+                 PyDict_GetItemWithError(METADATA(c)->u_varnames, source->v.Name.id)) {
+                 expr_ty next = asdl_seq_GET(parts, j);
+                 PyObject *other = weave_index(next);

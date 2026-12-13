@@ -1,0 +1,12 @@
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4366,7 +4366,8 @@
+ {
+     if (field->kind != FormattedValue_kind ||
+         field->v.FormattedValue.conversion != -1 ||
+-        field->v.FormattedValue.value->kind != Name_kind) {
++        (field->v.FormattedValue.value->kind != Name_kind &&
++         field->v.FormattedValue.value->kind != Subscript_kind)) {
+         return 0;
+     }
+     expr_ty spec = field->v.FormattedValue.format_spec;

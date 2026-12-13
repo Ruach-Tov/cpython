@@ -1,0 +1,11 @@
+case,metric,total,per_output
+figlet,trim calls,1416,88.5
+figlet,trims changing length,992,62.0
+jinja,escape calls,1728,54.0
+jinja,exact str no HTML specials,1728,54.0
+pygments,splitlines calls,2592,162.0
+pygments,nonempty exact str without line breaks,2400,150.0
+pygments,rstrip calls,2592,162.0
+rich,control translation calls,2736,342.0
+rich,exact str unchanged by table,2736,342.0
+rich,unchanged characters,7528,941.0

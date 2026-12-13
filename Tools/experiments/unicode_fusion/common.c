@@ -18,6 +18,7 @@ typedef struct {
         const char *ascii;
         Run *rows;
         JsonPlan *json;
+        uint64_t clean_groups;  /* Only filtered TEXT and SLICES. */
     } state;
 } Instruction;
 

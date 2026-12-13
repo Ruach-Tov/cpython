@@ -98,8 +98,6 @@ special_ascii(unsigned path, unsigned ch)
     return (path & (path-1)) && entities[ch] != NULL;
 }
 
-/* Find a superset of the active escapes. This works for either transform
-   order and allows long ordinary spans to pass straight to the destination. */
 /* Expand one identical 64-lane block with a verified pair spelling. */
 static VEC int
 repeat_pair(Transform *t, const char *pair)
@@ -119,6 +117,50 @@ repeat_pair(Transform *t, const char *pair)
     return 1;
 }
 
+/* A power of two contains only JSON layers. All ones means only
+   HTML layers. Mixed stacks require the union, in either order. */
+static VEC inline __mmask64
+filter_mask(__m512i v, unsigned path)
+{
+    __mmask64 m = _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('"'));
+    if (path & (path+1)) {
+        m = _kor_mask64(m, _mm512_cmplt_epu8_mask(v,_mm512_set1_epi8(32)));
+        m = _kor_mask64(m, _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(92)));
+    }
+    if (path & (path-1)) {
+        __mmask64 quotes = _kor_mask64(
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('&')),
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(39)));
+        __mmask64 angles = _kor_mask64(
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('<')),
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('>')));
+        m = _kor_mask64(m, _kor_mask64(quotes,angles));
+    }
+    return m;
+}
+
+/* Return the number of complete ordinary bytes preceding the first
+   interesting block. The caller retains responsibility for the tail. */
+#ifdef FUSION_LLVM_PREFIX
+extern __attribute__((visibility("hidden"))) Py_ssize_t
+json_prefix(const char *, Py_ssize_t);
+#else
+static VEC __attribute__((noinline)) Py_ssize_t
+json_prefix(const char *src, Py_ssize_t n)
+{
+    Py_ssize_t i = 0;
+    for (; n-i >= 64; i+=64) {
+        __m512i v = _mm512_loadu_si512(src+i);
+        __mmask64 controls = _mm512_cmplt_epu8_mask(v,_mm512_set1_epi8(32));
+        __mmask64 punctuation = _kor_mask64(
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(34)),
+            _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(92)));
+        if (!_kortestz_mask64_u8(controls,punctuation)) break;
+    }
+    return i;
+}
+#endif
+
 static VEC int
 long_ascii(Transform *t, unsigned path, const char *src, Py_ssize_t n)
 {
@@ -126,13 +168,7 @@ long_ascii(Transform *t, unsigned path, const char *src, Py_ssize_t n)
     Py_ssize_t start = 0, i = 0;
     for (; n-i >= 64; i+=64) {
         __m512i v = _mm512_loadu_si512(src+i);
-        uint64_t mask = _mm512_cmplt_epu8_mask(v,_mm512_set1_epi8(32))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('"'))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('\\'))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('&'))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(39))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('<'))
-            | _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8('>'));
+        uint64_t mask = filter_mask(v,path);
         if (mask == UINT64_MAX && path == 2 &&
             _mm512_cmpeq_epi8_mask(v,_mm512_set1_epi8(src[i])) == UINT64_MAX) {
             char hex[7];
@@ -162,10 +198,43 @@ long_ascii(Transform *t, unsigned path, const char *src, Py_ssize_t n)
     return start == n || put_ascii(t,src+start,n-start);
 }
 
+/* A single JSON layer can reuse the v5 block encoder for the
+   remaining bytes, starting at the first block with an escape. */
+static VEC int
+json_remainder(Transform *t, const char *src, Py_ssize_t n)
+{
+    const uint8_t *p = (const uint8_t *)src;
+    if (!t->out.data) {
+        Py_ssize_t length = n;
+        for (Py_ssize_t i=0; i<n; i+=64) {
+            __m512i v = n-i >= 64 ? _mm512_loadu_si512(p+i) :
+                _mm512_mask_loadu_epi8(_mm512_set1_epi8(65),(UINT64_C(1)<<(n-i))-1,p+i);
+            uint64_t named, hex;
+            classify(v,0,&named,&hex);
+            length += _mm_popcnt_u64(named) + 5*_mm_popcnt_u64(hex);
+        }
+        return reserve(&t->size,length) == 0;
+    }
+    /* The immutable source and exact sizing pass guarantee capacity. */
+    t->out.at = replay(t->out.data,t->out.at,p,n,u8actions,NULL);
+    return t->out.at <= t->size.size;
+}
+
 static inline int
 filtered_ascii(Transform *t, unsigned path, const char *src, Py_ssize_t n)
 {
     if (path == 1) return put_ascii(t,src,n);
+    if (n >= 64 && !(path & (path-1))) {
+        Py_ssize_t plain = json_prefix(src,n);
+        if (plain && !put_ascii(t,src,plain)) return 0;
+        if (plain == n) return 1;
+        src += plain;
+        n -= plain;
+        if (path == 2 && n >= 64 && n <= PY_SSIZE_T_MAX/6 &&
+            (!t->out.data || t->out.kind == 1)) {
+            return json_remainder(t,src,n);
+        }
+    }
     if (n >= 64) return long_ascii(t,path,src,n);
     Py_ssize_t start = 0;
     for (Py_ssize_t i=0; i<n; i++) {
@@ -339,6 +408,48 @@ filtered_table(Transform *t, unsigned path, PyObject *rows)
     return THROUGH(t,path,"</table>");
 }
 
+/* These filters never contract a scalar or substitute without growth.
+   For exact ASCII inputs an unchanged length proves identity for either
+   destination. Keep at most 64 proofs in an existing union member. */
+static int
+filtered_slices(Transform *t, unsigned path, Instruction *ins)
+{
+    PyObject *src = ins->source;
+    Py_ssize_t n = PyTuple_GET_SIZE(src);
+    Py_ssize_t group = n/64 + (n%64 != 0);
+    PyObject *last_clean = NULL;
+    if (!t->out.data) ins->state.clean_groups = 0;
+    for (Py_ssize_t i=0, bit=0; i<n; bit++) {
+        Py_ssize_t end = i + Py_MIN(group,n-i);
+        uint64_t mask = UINT64_C(1) << bit;
+        if (t->out.data && (ins->state.clean_groups & mask)) {
+            for (; i<end; i++) {
+                PyObject *s = PyTuple_GET_ITEM(src,i);
+                Py_ssize_t len = PyUnicode_GET_LENGTH(s)-2;
+                if (len > 0 && !put_ascii(t,(const char *)PyUnicode_DATA(s)+1,len)) return 0;
+            }
+            continue;
+        }
+        int clean = !t->out.data;
+        for (; i<end; i++) {
+            PyObject *s = PyTuple_GET_ITEM(src,i);
+            if (s == last_clean) {
+                if (reserve(&t->size,Py_MAX(0,PyUnicode_GET_LENGTH(s)-2)) < 0) return 0;
+                continue;
+            }
+            Py_ssize_t before = t->size.size;
+            if (!filtered_string(t,path,s,1)) return 0;
+            if (!t->out.data && PyUnicode_IS_ASCII(s) &&
+                t->size.size-before == Py_MAX(0,PyUnicode_GET_LENGTH(s)-2)) {
+                last_clean = s;
+            }
+            else clean = 0;
+        }
+        if (clean) ins->state.clean_groups |= mask;
+    }
+    return 1;
+}
+
 static int
 walk_filters(Transform *t, Instruction *code, Py_ssize_t n)
 {
@@ -360,16 +471,24 @@ walk_filters(Transform *t, Instruction *code, Py_ssize_t n)
             if (!(path&1) && !expand_char(t,path>>1,'"')) return 0;
             path >>= 1;
             break;
-        case TEXT:
+        case TEXT: {
+            if (t->out.data && code[i].state.clean_groups) {
+                if (!put_ascii(t,PyUnicode_DATA(src),PyUnicode_GET_LENGTH(src))) return 0;
+                break;
+            }
+            Py_ssize_t before = t->size.size;
             if (!filtered_string(t,path,src,0)) return 0;
+            if (!t->out.data) {
+                code[i].state.clean_groups = PyUnicode_IS_ASCII(src) &&
+                    t->size.size-before == PyUnicode_GET_LENGTH(src);
+            }
             break;
+        }
         case STATIC_ASCII:
             if (!filtered_ascii(t,path,code[i].state.ascii,code[i].length)) return 0;
             break;
         case SLICES:
-            for (Py_ssize_t j=0; j<PyTuple_GET_SIZE(src); j++) {
-                if (!filtered_string(t,path,PyTuple_GET_ITEM(src,j),1)) return 0;
-            }
+            if (!filtered_slices(t,path,&code[i])) return 0;
             break;
         case TABLE:
             if (!filtered_table(t,path,src)) return 0;

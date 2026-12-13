@@ -1,5 +1,7 @@
 # Weave slice parsing and integer rendering
 
+For the current cache-free build and full comparison see [the ensemble rerun](ensemble/README.md). The results below preserve the earlier cache experiments.
+
 These experiments extend the [indexed compiler](../subscript/README.md).
 Digital Rain and its library run unchanged, without a Python cache wrapper.
 The useful change here is fusion. Leave both optional caches off for

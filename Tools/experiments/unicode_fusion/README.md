@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [plain ASCII profile](ASCII_PROFILE.md) for the regression analysis and isolated probes.
+
 See [nested JSON and HTML transformations](TRANSFORMS.md) for composing operations over whole programs.
 
 See [native producer appends](NATIVE.md) for the descriptor-free C interface and small-document results.

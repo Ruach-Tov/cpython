@@ -11,6 +11,9 @@ typedef struct {
     int separator_ok;
     Py_ssize_t separator_size;
     int seen;
+    int strings_only;
+    int fill_forbidden;
+    Py_ssize_t width;
     Py_ssize_t budget;
 } Proof;
 
@@ -66,6 +69,9 @@ fields_ok(Proof *proof, PyObject *seq)
         proof->seen = 1;
         PyObject *v = PySequence_Fast_GET_ITEM(seq, i);
         Py_ssize_t cost = 32;  /* upper bound on supported scalars */
+        if (proof->strings_only && !PyUnicode_CheckExact(v)) {
+            return 0;
+        }
         if (PyFloat_CheckExact(v)) {
             if (!proof->float_ok) {
                 return 0;
@@ -97,6 +103,15 @@ fields_ok(Proof *proof, PyObject *seq)
         else {
             return 0;
         }
+        /* For str(scalar), the upper bound is not an exact length.
+           A forbidden fill therefore forces fallback at positive widths. */
+        if (proof->fill_forbidden && proof->width > 0 &&
+            (!PyUnicode_CheckExact(v) || cost < proof->width)) {
+            return 0;
+        }
+        if (proof->width > cost) {
+            cost = proof->width;
+        }
         proof->budget -= cost;
         if (proof->budget < 0) {
             return 0;
@@ -109,7 +124,11 @@ static PyObject *
 prove(PyObject *self, PyObject *args)
 {
     PyObject *reject, *sep, *prefix, *rows;
-    if (!PyArg_ParseTuple(args, "OOOO:excludes", &reject, &sep, &prefix, &rows)) {
+    PyObject *fill = NULL;
+    PyObject *width = NULL;
+    PyObject *strings_only = NULL;
+    if (!PyArg_ParseTuple(args, "OOOO|OOO:excludes", &reject, &sep, &prefix, &rows,
+                          &width, &fill, &strings_only)) {
         return NULL;
     }
     if (!PyUnicode_CheckExact(reject) || !PyUnicode_IS_ASCII(reject) ||
@@ -119,6 +138,22 @@ prove(PyObject *self, PyObject *args)
     Proof proof = {.budget = 1 << 24};
     for (Py_ssize_t i = 0; i < PyUnicode_GET_LENGTH(reject); i++) {
         proof.reject[PyUnicode_1BYTE_DATA(reject)[i]] = 1;
+    }
+    if (width != NULL) {
+        if (fill == NULL || !PyUnicode_CheckExact(fill) ||
+            PyUnicode_GET_LENGTH(fill) != 1 || !PyLong_CheckExact(width) ||
+            (strings_only != NULL && !PyBool_Check(strings_only))) {
+            Py_RETURN_FALSE;
+        }
+        proof.width = PyLong_AsSsize_t(width);
+        if (proof.width < 0) {
+            if (PyErr_ExceptionMatches(PyExc_OverflowError)) {
+                PyErr_Clear();
+            }
+            return PyErr_Occurred() ? NULL : Py_NewRef(Py_False);
+        }
+        proof.fill_forbidden = !text_ok(&proof, fill);
+        proof.strings_only = strings_only == Py_True;
     }
     proof.integer_ok = alphabet_ok(&proof, "-0123456789");
     proof.float_ok = alphabet_ok(&proof, "-+0123456789.einfa");
@@ -141,7 +176,7 @@ prove(PyObject *self, PyObject *args)
 
 static PyMethodDef methods[] = {
     {"excludes", prove, METH_VARARGS,
-     "excludes(forbidden_ascii, separator, prefix, rows) -> proved absent or unknown (False)"},
+     "excludes(forbidden_ascii, separator, prefix, rows[, width, fill, strings_only]) -> proved absent or unknown (False)"},
     {NULL, NULL, 0, NULL}
 };
 

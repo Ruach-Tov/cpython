@@ -12,12 +12,21 @@ here = Path(__file__).resolve().parent
 cases = {'schedule': 4, 'scan': 40, 'small': 300, 'dirty': 25, 'mixed': 25}
 
 
+if os.environ.get('WEAVE_PAIR') == 'padding':
+    cases.pop('scan')
+    cases['padded_scan'] = 30
+
+
 def worker(enabled):
     import adapter
     import _requests
     sys.path.insert(0, str(here.parents[1] / 'inputs'))
     from workloads import schedule
-    m = adapter.variant(enabled)
+    padding = os.environ.get('WEAVE_PAIR') == 'padding'
+    m = adapter.variant(enabled or padding)
+    if padding and enabled:
+        import padding as programs
+        programs.install(m)
     sys.modules['tabulate'] = m
     captured = []
     render = m.tabulate
@@ -31,7 +40,7 @@ def worker(enabled):
     rows = [list(r) for r in table]
     assert adapter.excludes('\x1b\r\n', '\t', headers, rows)
     def scan():
-        if enabled and adapter.excludes('\x1b\r\n', '\t', headers, rows):
+        if (enabled or padding) and adapter.excludes('\x1b\r\n', '\t', headers, rows):
             return False, False
         text = '\t'.join(m.chain(map(m._to_str, headers),
                        m.chain.from_iterable(map(m._to_str, r) for r in rows)))
@@ -40,6 +49,16 @@ def worker(enabled):
     dirty = clean[:-1] + [[63, 4.25, '\x1b[31mred\x1b[0m\nnext']]
     tasks = dict(schedule=schedule, scan=scan, small=lambda: render([[1, 2.0]]),
                  dirty=lambda: render(dirty), mixed=lambda: render(clean))
+    if padding:
+        from padding import compile_pad
+        program = compile_pad('>{}s')
+        numbers = [v for row in rows for v in row]
+        def padded_scan():
+            if enabled and program.excludes_after_str('\x1b\r\n', numbers, '\t', 12):
+                return False, False
+            text = '\t'.join(format(str(v), '>12s') for v in numbers)
+            return m._ansi_codes.search(text) is not None, m._is_multiline(text)
+        tasks['padded_scan'] = padded_scan
     for name, count in cases.items():
         fn = tasks[name]
         for _ in range(6):

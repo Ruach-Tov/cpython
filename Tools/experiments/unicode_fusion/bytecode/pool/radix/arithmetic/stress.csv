@@ -1,0 +1,4 @@
+case,n,implicit_vs_stock_median,implicit_vs_stock_min,implicit_vs_stock_max,native_vs_stock_median,native_vs_stock_min,native_vs_stock_max,native_vs_implicit_median,native_vs_implicit_min,native_vs_implicit_max,stock_ns,stock_requests,stock_bytes,implicit_ns,implicit_requests,implicit_bytes,native_ns,native_requests,native_bytes
+signed,4096,0.7517,0.525,1.0542,0.7189,0.5322,1.0105,0.902,0.7509,1.1324,268.31,12229,788288,343.19,12229,788288,318.2,12229,788288
+mixed,4096,1.19,1.0322,1.3243,1.0823,0.9857,1.1605,0.9479,0.8827,1.0206,227.08,12229,788288,189.64,8133,599872,199.43,8133,599872
+wide,4096,1.0118,0.9049,1.426,1.0467,0.9745,1.1188,1.0295,0.8643,1.1708,315.27,16423,1024896,309.75,12327,836480,279.88,12327,836480

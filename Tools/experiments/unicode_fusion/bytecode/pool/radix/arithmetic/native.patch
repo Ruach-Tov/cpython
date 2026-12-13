@@ -1,0 +1,184 @@
+--- a/Include/internal/pycore_magic_number.h
++++ b/Include/internal/pycore_magic_number.h
+@@ -316,7 +316,7 @@
+ 
+ */
+ 
+-#define PYC_MAGIC_NUMBER 53713  /* Private Weave experiment. */
++#define PYC_MAGIC_NUMBER 53714  /* Private Weave experiment. */
+ /* This is equivalent to converting PYC_MAGIC_NUMBER to 2 bytes
+    (little-endian) and then appending b'\r\n'. */
+ #define PYC_MAGIC_NUMBER_TOKEN \
+--- a/Python/bytecodes.c
++++ b/Python/bytecodes.c
+@@ -1112,6 +1112,14 @@
+             res = PyStackRef_FromPyObjectSteal(res_o);
+         }
+ 
++        tier1 inst(WEAVE_ARITH, (left, right -- result)) {
++            _PyStackRef value = weave_arith(left, right, oparg);
++            PyStackRef_CLOSE(right);
++            PyStackRef_CLOSE(left);
++            ERROR_IF(PyStackRef_IsNull(value));
++            result = value;
++        }
++
+         // Keep the callable on the stack until the fast/ordinary split.
+         tier1 inst(WEAVE_PARSE, (func, source, start, stop -- retained, part, fast)) {
+             PyObject *obj = PyStackRef_AsPyObjectBorrow(source);
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -717,3 +717,53 @@
+     }
+     return value;
+ }
++
++
++// Only nonnegative 31-bit values enter the native path. The product
++// of two such values fits in int64_t. Wider results resume as objects.
++static inline int64_t
++weave_operand(_PyStackRef ref)
++{
++    if (PyStackRef_IsTaggedInt(ref)) {
++        intptr_t n = PyStackRef_UntagInt(ref);
++        return n >= 0 && n <= INT_MAX ? n : -1;
++    }
++    PyObject *obj = PyStackRef_AsPyObjectBorrow(ref);
++    if (PyLong_CheckExact(obj) && _PyLong_IsCompact((PyLongObject *)obj)) {
++        return _PyLong_CompactValue((PyLongObject *)obj);
++    }
++    return -1;
++}
++
++static inline PyObject *
++weave_box(_PyStackRef ref)
++{
++    if (PyStackRef_IsTaggedInt(ref)) {
++        return PyLong_FromSsize_t(PyStackRef_UntagInt(ref));
++    }
++    return PyStackRef_AsPyObjectNew(ref);
++}
++
++static inline _PyStackRef
++weave_arith(_PyStackRef left, _PyStackRef right, int flags)
++{
++    int64_t a = weave_operand(left);
++    int64_t b = weave_operand(right);
++    PyObject *result;
++    if (a >= 0 && b >= 0) {
++        int64_t value = (flags & 1) ? a * b : a + b;
++        if (!(flags & 2) && value <= INT_MAX &&
++            value <= (INTPTR_MAX >> Py_TAGGED_SHIFT)) {
++            return PyStackRef_TagInt((intptr_t)value);
++        }
++        result = PyLong_FromLongLong(value);
++    }
++    else {
++        PyObject *x = weave_box(left);
++        PyObject *y = x ? weave_box(right) : NULL;
++        result = y ? ((flags & 1) ? PyNumber_Multiply(x, y) : PyNumber_Add(x, y)) : NULL;
++        Py_XDECREF(y);
++        Py_XDECREF(x);
++    }
++    return result ? PyStackRef_FromPyObjectSteal(result) : PyStackRef_NULL;
++}
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -4298,7 +4298,7 @@
+ }
+ 
+ static int
+-codegen_weave_parse(compiler *c, expr_ty e, int radix, expr_ty field, Py_ssize_t program)
++codegen_weave_parse(compiler *c, expr_ty e, int radix, expr_ty field, Py_ssize_t program, bool arithmetic)
+ {
+     expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
+     int nargs = asdl_seq_LEN(e->v.Call.args);
+@@ -4307,8 +4307,8 @@
+     RETURN_IF_ERROR(codegen_slice_two_parts(c, sub->v.Subscript.slice));
+     NEW_JUMP_TARGET_LABEL(c, ordinary);
+     NEW_JUMP_TARGET_LABEL(c, done);
+-    // Bit 6 permits an unboxed integer only when BUILD_WEAVE is its consumer.
+-    ADDOP_I(c, LOC(sub), WEAVE_PARSE, radix | (field ? 64 : 0));
++    // Bit 6 permits an unboxed integer for a known Weave consumer.
++    ADDOP_I(c, LOC(sub), WEAVE_PARSE, radix | ((field || arithmetic) ? 64 : 0));
+     ADDOP_JUMP(c, NO_LOCATION, POP_JUMP_IF_FALSE, ordinary);
+     ADDOP_I(c, NO_LOCATION, SWAP, 2);
+     ADDOP(c, NO_LOCATION, POP_TOP);
+@@ -4327,13 +4327,57 @@
+     return SUCCESS;
+ }
+ 
++// Require a parse at the left edge of each subtree. Never propagate
++// through arbitrary Python expressions or across a yield.
++static bool
++weave_literal(expr_ty e)
++{
++    return e && e->kind == Constant_kind && PyLong_CheckExact(e->v.Constant.value);
++}
++
++static bool
++weave_arithmetic(expr_ty e, int depth)
++{
++    if (depth == 0) {
++        return false;
++    }
++    if (weave_parse_base(e)) {
++        expr_ty sub = asdl_seq_GET(e->v.Call.args, 0);
++        expr_ty slice = sub->v.Subscript.slice;
++        return (!slice->v.Slice.lower || weave_literal(slice->v.Slice.lower)) &&
++               (!slice->v.Slice.upper || weave_literal(slice->v.Slice.upper));
++    }
++    return e->kind == BinOp_kind &&
++           (e->v.BinOp.op == Add || e->v.BinOp.op == Mult) &&
++           weave_arithmetic(e->v.BinOp.left, depth - 1) &&
++           (weave_literal(e->v.BinOp.right) ||
++            weave_arithmetic(e->v.BinOp.right, depth - 1));
++}
++
++static int
++codegen_weave_arithmetic(compiler *c, expr_ty e, bool final)
++{
++    if (e->kind == Call_kind) {
++        return codegen_weave_parse(c, e, weave_parse_base(e), NULL, -1, true);
++    }
++    if (weave_literal(e)) {
++        VISIT(c, expr, e);
++        return SUCCESS;
++    }
++    RETURN_IF_ERROR(codegen_weave_arithmetic(c, e->v.BinOp.left, false));
++    RETURN_IF_ERROR(codegen_weave_arithmetic(c, e->v.BinOp.right, false));
++    int flags = (e->v.BinOp.op == Mult) | (final ? 2 : 0);
++    ADDOP_I(c, LOC(e), WEAVE_ARITH, flags);
++    return SUCCESS;
++}
++
+ static int
+ codegen_call(compiler *c, expr_ty e)
+ {
+     RETURN_IF_ERROR(codegen_validate_keywords(c, e->v.Call.keywords));
+     int radix = weave_parse_base(e);
+     if (radix) {
+-        return codegen_weave_parse(c, e, radix, NULL, -1);
++        return codegen_weave_parse(c, e, radix, NULL, -1, false);
+     }
+     int ret = maybe_optimize_method_call(c, e);
+     if (ret < 0) {
+@@ -4513,7 +4557,7 @@
+         expr_ty value = field->v.FormattedValue.value;
+         int radix = weave_parse_base(value);
+         if (radix) {
+-            RETURN_IF_ERROR(codegen_weave_parse(c, value, radix, field, index));
++            RETURN_IF_ERROR(codegen_weave_parse(c, value, radix, field, index, false));
+         }
+         else {
+             VISIT(c, expr, value);
+@@ -5714,6 +5758,9 @@
+     case BoolOp_kind:
+         return codegen_boolop(c, e);
+     case BinOp_kind:
++        if (weave_arithmetic(e, 8)) {
++            return codegen_weave_arithmetic(c, e, true);
++        }
+         VISIT(c, expr, e->v.BinOp.left);
+         VISIT(c, expr, e->v.BinOp.right);
+         ADDOP_BINARY(c, loc, e->v.BinOp.op);

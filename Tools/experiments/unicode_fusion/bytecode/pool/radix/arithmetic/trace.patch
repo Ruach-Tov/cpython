@@ -1,0 +1,10 @@
+--- a/Python/ceval_macros.h
++++ b/Python/ceval_macros.h
+@@ -751,6 +751,7 @@
+     int64_t b = weave_operand(right);
+     PyObject *result;
+     if (a >= 0 && b >= 0) {
++        if (getenv("WEAVE_COUNT")) fputc((flags & 2) ? 'F' : 'T', stderr);
+         int64_t value = (flags & 1) ? a * b : a + b;
+         if (!(flags & 2) && value <= INT_MAX &&
+             value <= (INTPTR_MAX >> Py_TAGGED_SHIFT)) {

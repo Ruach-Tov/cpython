@@ -8,5 +8,5 @@ else
 fi
 gcc "$@" -shared -fPIC -I"$inc" -I"$inc/internal" -I"$v5" \
     -DDEFER_FLOAT=1 -DARRAY_RUNS=1 -DVECTOR_MIN=16 \
-    "$v5/splitcore.o" common.c "$v5/emit8.o" "$v5/regpack.o" \
+    "$v5/splitcore.o" common.c producers.c "$v5/emit8.o" "$v5/regpack.o" \
     -o "_common$(python3-config --extension-suffix)"

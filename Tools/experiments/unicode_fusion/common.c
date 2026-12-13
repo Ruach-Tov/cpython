@@ -3,7 +3,8 @@
 #include "splitsinks.c"
 #include "runs.h"
 
-enum Opcode { TEXT, SLICES, TABLE, JSON_VALUE, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
+#include "builder.h"
+enum InternalOpcode { STATIC_ASCII = JSON_VALUE+1, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
 typedef union {
     Nested unicode;
     u8_Nested utf8;
@@ -14,6 +15,7 @@ typedef struct {
     PyObject *source;  /* strong reference, or an owned tuple snapshot */
     Py_ssize_t length;
     union {
+        const char *ascii;
         Run *rows;
         JsonPlan *json;
     } state;
@@ -141,6 +143,8 @@ prepare(Instruction *ins, Size *size, int bytes, PyEncoderObject *enc)
 {
     PyObject *src = ins->source;
     switch (ins->op) {
+    case STATIC_ASCII:
+        return reserve(size, ins->length) < 0 ? -1 : 1;
     case TEXT: {
         if (!PyUnicode_CheckExact(src)) return 0;
         Run r = {.text=src, .length=PyUnicode_GET_LENGTH(src)};
@@ -218,6 +222,9 @@ write_instruction(Instruction *ins, PyObject *result, Output *out)
 {
     PyObject *src = ins->source;
     switch (ins->op) {
+    case STATIC_ASCII:
+        literal(out, ins->state.ascii, ins->length);
+        return 1;
     case TEXT: {
         Run r = {.text=src, .length=PyUnicode_GET_LENGTH(src)};
         if (r.length) emit(out, &r, 0);
@@ -257,51 +264,110 @@ write_instruction(Instruction *ins, PyObject *result, Output *out)
     return 0;
 }
 
-static PyObject *
-compose(PyObject *mod, PyObject *args)
+struct FusionBuilder {
+    Instruction *code;
+    Py_ssize_t count, capacity;
+};
+
+static Instruction *
+next_slot(FusionBuilder *b)
 {
-    PyObject *program, *result = NULL;
-    int bytes;
-    if (!PyArg_ParseTuple(args, "O!p", &PyTuple_Type, &program, &bytes)) return NULL;
-    Py_ssize_t n = PyTuple_GET_SIZE(program);
-    Instruction local[8] = {0};
+    if (b->count == b->capacity) {
+        if (b->capacity > PY_SSIZE_T_MAX / (2 * (Py_ssize_t)sizeof(Instruction))) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        size_t bytes = 2 * b->capacity * sizeof(Instruction);
+        Instruction *larger;
+        if (b->capacity == 8) {
+            larger = PyMem_Malloc(bytes);
+            if (larger) memcpy(larger, b->code, bytes/2);
+        }
+        else {
+            larger = PyMem_Realloc(b->code, bytes);
+        }
+        if (!larger) {
+            PyErr_NoMemory();
+            return NULL;
+        }
+        b->capacity *= 2;
+        b->code = larger;
+    }
+    return &b->code[b->count];
+}
+
+int
+fusion_append(FusionBuilder *b, FusionOp op, PyObject *src)
+{
+    if ((unsigned)op > JSON_VALUE || !src) {
+        PyErr_SetString(PyExc_SystemError, "invalid fusion operand");
+        return -1;
+    }
+    if ((op == TABLE || op == SLICES) &&
+        !PyTuple_CheckExact(src) && !PyList_CheckExact(src)) return 0;
+    if (op == TEXT && !PyUnicode_CheckExact(src)) return 0;
+    Instruction *slot = next_slot(b);
+    if (!slot) return -1;
+    PyObject *owned = ((op == TABLE || op == SLICES) && PyList_CheckExact(src))
+                    ? PyList_AsTuple(src) : Py_NewRef(src);
+    if (!owned) return -1;
+    *slot = (Instruction){.op = op, .source = owned};
+    b->count++;
+    return 1;
+}
+
+int
+fusion_ascii_static(FusionBuilder *b, const char *s, Py_ssize_t n)
+{
+    if (!s || n < 0) {
+        PyErr_SetString(PyExc_SystemError, "invalid static literal");
+        return -1;
+    }
+    for (Py_ssize_t i = 0; i < n; i++) {
+        if ((unsigned char)s[i] >= 128) {
+            PyErr_SetString(PyExc_ValueError, "ASCII literal required");
+            return -1;
+        }
+    }
+    Instruction *slot = next_slot(b);
+    if (!slot) return -1;
+    *slot = (Instruction){.op = STATIC_ASCII, .length = n, .state.ascii = s};
+    b->count++;
+    return 1;
+}
+
+PyObject *
+fusion_build(const FusionDefaults *defaults, int bytes, FusionProducer producer, void *context)
+{
+    if (!defaults || !defaults->item_separator || !defaults->key_separator) {
+        PyErr_SetString(PyExc_SystemError, "missing builder defaults");
+        return NULL;
+    }
+    Instruction local[8];
+    FusionBuilder builder = {local, 0, 8};
+    int ok = producer(&builder, context);
+    Instruction *code = builder.code;
+    Py_ssize_t n = builder.count;
+    PyObject *result = NULL;
     Run small[16];
     int used_small = 0;
     JsonPlan first;
-    Instruction *code = n <= 8 ? local : PyMem_Calloc(n, sizeof(*code));
-    if (!code) return PyErr_NoMemory();
     PyEncoderObject enc = {.allow_nan=1};
     Size size = {0,127,0};
-    /* Finish all potentially GC-triggering snapshots before planning. */
+    if (ok != 1 || PyErr_Occurred()) goto unsupported;
+    /* Collection is complete. No callback or tracked allocation from
+       the first JSON sizing walk through the last emission. */
     for (Py_ssize_t i = 0; i < n; i++) {
-        PyObject *pair = PyTuple_GET_ITEM(program, i);
-        if (!PyTuple_CheckExact(pair) || PyTuple_GET_SIZE(pair) != 2 ||
-            !PyLong_CheckExact(PyTuple_GET_ITEM(pair, 0))) goto unsupported;
-        long op = PyLong_AsLong(PyTuple_GET_ITEM(pair, 0));
-        if (op < TEXT || op > JSON_VALUE) goto unsupported;
-        PyObject *src = PyTuple_GET_ITEM(pair, 1);
-        code[i].op = (uint16_t)op;
-        if (op == TABLE || op == SLICES) {
-            if (!PyTuple_CheckExact(src) && !PyList_CheckExact(src)) goto unsupported;
-            code[i].source = PyTuple_CheckExact(src) ? Py_NewRef(src) : PyList_AsTuple(src);
-            if (!code[i].source) goto done;
-            if (op == TABLE && !used_small && PyTuple_GET_SIZE(code[i].source) <= 16) {
-                code[i].state.rows = small;
-                used_small = 1;
-            }
+        if (code[i].op == TABLE && !used_small && PyTuple_GET_SIZE(code[i].source) <= 16) {
+            code[i].state.rows = small;
+            used_small = 1;
         }
-        else {
-            code[i].source = Py_NewRef(src);
-            if (op == JSON_VALUE && !enc.item_separator) {
-                memset(&first, 0, sizeof(first));
-                code[i].state.json = &first;
-                enc.item_separator = PyUnicode_FromString(", ");
-                enc.key_separator = PyUnicode_FromString(": ");
-                if (!enc.item_separator || !enc.key_separator) goto done;
-            }
+        if (code[i].op == JSON_VALUE && !enc.item_separator) {
+            memset(&first, 0, sizeof(first));
+            code[i].state.json = &first;
+            enc.item_separator = defaults->item_separator;
+            enc.key_separator = defaults->key_separator;
         }
-    }
-    for (Py_ssize_t i = 0; i < n; i++) {
         Py_ssize_t before = size.size;
         if (prepare(&code[i], &size, bytes, &enc) <= 0 || size.surrogate) goto unsupported;
         code[i].length = size.size - before;
@@ -328,17 +394,74 @@ done:
         if (code[i].op == JSON_VALUE) release_json(code[i].state.json, bytes, &first);
         Py_XDECREF(code[i].source);
     }
-    Py_XDECREF(enc.item_separator);
-    Py_XDECREF(enc.key_separator);
     if (code != local) PyMem_Free(code);
     return result;
 }
 
+static int
+append_descriptors(FusionBuilder *builder, void *ctx)
+{
+    PyObject *program = ctx;
+    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(program); i++) {
+        PyObject *pair = PyTuple_GET_ITEM(program, i);
+        if (!PyTuple_CheckExact(pair) || PyTuple_GET_SIZE(pair) != 2 ||
+            !PyLong_CheckExact(PyTuple_GET_ITEM(pair, 0))) return 0;
+        long op = PyLong_AsLong(PyTuple_GET_ITEM(pair, 0));
+        if (op < TEXT || op > JSON_VALUE) return PyErr_Occurred() ? -1 : 0;
+        int rc = fusion_append(builder, (FusionOp)op, PyTuple_GET_ITEM(pair, 1));
+        if (rc != 1) return rc;
+    }
+    return 1;
+}
+
+static PyObject *
+compose(PyObject *mod, PyObject *args)
+{
+    PyObject *program;
+    int bytes;
+    if (!PyArg_ParseTuple(args, "O!p", &PyTuple_Type, &program, &bytes)) return NULL;
+    return fusion_build(PyModule_GetState(mod), bytes, append_descriptors, program);
+}
+
+extern PyObject *fusion_native(PyObject *, PyObject *const *, Py_ssize_t);
+extern PyObject *fusion_page(PyObject *, PyObject *const *, Py_ssize_t);
+
 static PyMethodDef common_methods[] = {
+    {"native", _PyCFunction_CAST(fusion_native), METH_FASTCALL, NULL},
+    {"page", _PyCFunction_CAST(fusion_page), METH_FASTCALL, NULL},
     {"compose", compose, METH_VARARGS, NULL},
     {NULL, NULL, 0, NULL}
 };
+/* Only exact strings are retained, so module state cannot form a cycle. */
+static void
+free_defaults(void *module)
+{
+    FusionDefaults *d = PyModule_GetState((PyObject *)module);
+    if (d) {
+        Py_CLEAR(d->item_separator);
+        Py_CLEAR(d->key_separator);
+    }
+}
+
 static struct PyModuleDef common_module = {
-    PyModuleDef_HEAD_INIT, "_common", NULL, -1, common_methods
+    PyModuleDef_HEAD_INIT,
+    .m_name = "_common",
+    .m_size = sizeof(FusionDefaults),
+    .m_methods = common_methods,
+    .m_free = free_defaults
 };
-PyMODINIT_FUNC PyInit__common(void) { return PyModule_Create(&common_module); }
+
+PyMODINIT_FUNC
+PyInit__common(void)
+{
+    PyObject *module = PyModule_Create(&common_module);
+    if (!module) return NULL;
+    FusionDefaults *d = PyModule_GetState(module);
+    d->item_separator = PyUnicode_FromString(", ");
+    if (d->item_separator) d->key_separator = PyUnicode_FromString(": ");
+    if (!d->key_separator) {
+        Py_DECREF(module);
+        return NULL;
+    }
+    return module;
+}

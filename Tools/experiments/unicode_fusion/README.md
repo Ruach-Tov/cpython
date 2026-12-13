@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [single-pass tile sizing](TILE.md) for the removal of span descriptors and key remapping.
+
 See [dirty 16-byte field profiling](DIRTY16.md) for sizing costs, escape position and a within-field emission probe.
 
 See [retained dirty masks](BATCH.md) for the short-field SIMD batch kernels, masked tails and compact records.

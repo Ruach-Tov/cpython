@@ -4,7 +4,7 @@
 #include "runs.h"
 
 #include "builder.h"
-enum InternalOpcode { STATIC_ASCII = CLOSE_FILTER+1, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
+enum InternalOpcode { FIXED_POINT = FORMAT_FLOAT+1, STATIC_ASCII, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
 typedef union {
     Nested unicode;
     u8_Nested utf8;
@@ -21,6 +21,34 @@ typedef struct {
         uint64_t clean_groups;  /* Only filtered TEXT and SLICES. */
     } state;
 } Instruction;
+
+/* Only immutable, validated operands reach sizing and emission. Numeric
+   spellings here are unchanged by both HTML and JSON string escaping. */
+static void
+weave_decimal(Instruction *ins, char *dst)
+{
+    PyLongObject *x = (PyLongObject *)ins->source;
+    uint64_t magnitude = scalar_wide(x);
+    int sign = _PyLong_IsNegative(x);
+    if (sign) dst[0] = '-';
+    memset(dst + sign, '0', ins->length - sign - wide_digits(magnitude));
+    write_wide((Py_UCS1 *)dst + ins->length, magnitude);
+}
+
+static void
+weave_number(Instruction *ins, Output *out)
+{
+    char buf[64];
+    char *dst = out->kind == 1 ? (char *)out->data + out->at : buf;
+    if (ins->op == FORMAT_DECIMAL) {
+        weave_decimal(ins, dst);
+    }
+    else {
+        json_decimal(PyFloat_AS_DOUBLE(ins->source), dst);
+    }
+    if (out->kind == 1) out->at += ins->length;
+    else literal(out, buf, ins->length);
+}
 
 /* Keep v5's two typed leaf tapes and numeric kernels intact. */
 static int
@@ -144,6 +172,9 @@ prepare(Instruction *ins, Size *size, int bytes, PyEncoderObject *enc)
 {
     PyObject *src = ins->source;
     switch (ins->op) {
+    case FORMAT_DECIMAL:
+    case FORMAT_FLOAT:
+    case FIXED_POINT:
     case STATIC_ASCII:
         return reserve(size, ins->length) < 0 ? -1 : 1;
     case TEXT: {
@@ -223,6 +254,11 @@ write_instruction(Instruction *ins, PyObject *result, Output *out)
 {
     PyObject *src = ins->source;
     switch (ins->op) {
+    case FORMAT_DECIMAL:
+    case FORMAT_FLOAT:
+        weave_number(ins, out);
+        return 1;
+    case FIXED_POINT:
     case STATIC_ASCII:
         literal(out, ins->state.ascii, ins->length);
         return 1;
@@ -301,8 +337,69 @@ next_slot(FusionBuilder *b)
 }
 
 int
+fusion_field(FusionBuilder *b, FusionOp op, PyObject *v, int param)
+{
+    if (!v || param < -64 || param > 64) return 0;
+    if (op == FORMAT_STRING && PyUnicode_CheckExact(v)) {
+        static const char spaces[] =
+            "                                " "                                ";
+        Py_ssize_t pad = abs(param) - PyUnicode_GET_LENGTH(v);
+        int rc;
+        if (param > 0 && pad > 0) {
+            rc = fusion_ascii_static(b, spaces, pad);
+            if (rc != 1) return rc;
+        }
+        rc = fusion_append(b, TEXT, v);
+        if (rc != 1 || param >= 0 || pad <= 0) return rc;
+        return fusion_ascii_static(b, spaces, pad);
+    }
+    Instruction ins = {.op = op};
+    if (op == FORMAT_DECIMAL && PyLong_CheckExact(v) && param >= 0 &&
+        _PyLong_NumBits(v) <= 64) {
+        PyLongObject *x = (PyLongObject *)v;
+        int n = wide_digits(scalar_wide(x)) + _PyLong_IsNegative(x);
+        ins.length = Py_MAX(n, param);
+    }
+    else if (op == FORMAT_FLOAT && PyFloat_CheckExact(v) &&
+             param >= -1 && param <= 17) {
+        double x = PyFloat_AS_DOUBLE(v);
+        if (param == -1) {
+            if (!Py_IS_FINITE(x)) return 0;  /* JSON uses other spellings. */
+            ins.length = json_decimal(x, NULL);
+        }
+        else {
+            /* Let CPython round once. Retain the ASCII buffer through replay. */
+            ins.op = FIXED_POINT;
+            ins.state.ascii = PyOS_double_to_string(x, 'f', param, 0, NULL);
+            if (!ins.state.ascii) return -1;
+            ins.length = (Py_ssize_t)strlen(ins.state.ascii);
+        }
+    }
+    else return 0;
+
+    Instruction *slot = next_slot(b);
+    if (!slot) {
+        if (ins.op == FIXED_POINT) PyMem_Free((void *)ins.state.ascii);
+        return -1;
+    }
+    ins.source = Py_NewRef(v);
+    *slot = ins;
+    b->count++;
+    return 1;
+}
+
+int
 fusion_append(FusionBuilder *b, FusionOp op, PyObject *src)
 {
+    if (op >= FORMAT_DECIMAL && op <= FORMAT_FLOAT && src) {
+        if (!PyTuple_CheckExact(src) || PyTuple_GET_SIZE(src) != 2) return 0;
+        PyObject *arg = PyTuple_GET_ITEM(src, 1);
+        if (!PyLong_CheckExact(arg)) return 0;
+        int overflow;
+        long param = PyLong_AsLongAndOverflow(arg, &overflow);
+        if (overflow || param < -64 || param > 64) return 0;
+        return fusion_field(b, op, PyTuple_GET_ITEM(src, 0), (int)param);
+    }
     if ((unsigned)op > CLOSE_FILTER || !src) {
         PyErr_SetString(PyExc_SystemError, "invalid fusion operand");
         return -1;
@@ -404,6 +501,7 @@ done:
     for (Py_ssize_t i = 0; i < n; i++) {
         if (code[i].op == TABLE && code[i].state.rows != small) PyMem_Free(code[i].state.rows);
         if (code[i].op == JSON_VALUE) release_json(code[i].state.json, bytes, &first);
+        if (code[i].op == FIXED_POINT) PyMem_Free((void *)code[i].state.ascii);
         Py_XDECREF(code[i].source);
     }
     if (code != local) PyMem_Free(code);
@@ -419,7 +517,7 @@ append_descriptors(FusionBuilder *builder, void *ctx)
         if (!PyTuple_CheckExact(pair) || PyTuple_GET_SIZE(pair) != 2 ||
             !PyLong_CheckExact(PyTuple_GET_ITEM(pair, 0))) return 0;
         long op = PyLong_AsLong(PyTuple_GET_ITEM(pair, 0));
-        if (op < TEXT || op > CLOSE_FILTER) return PyErr_Occurred() ? -1 : 0;
+        if (op < TEXT || op > FORMAT_FLOAT) return PyErr_Occurred() ? -1 : 0;
         int rc = fusion_append(builder, (FusionOp)op, PyTuple_GET_ITEM(pair, 1));
         if (rc != 1) return rc;
     }
@@ -435,10 +533,12 @@ compose(PyObject *mod, PyObject *args)
     return fusion_build(PyModule_GetState(mod), bytes, append_descriptors, program);
 }
 
+extern PyObject *fusion_prompt(PyObject *, PyObject *const *, Py_ssize_t);
 extern PyObject *fusion_native(PyObject *, PyObject *const *, Py_ssize_t);
 extern PyObject *fusion_page(PyObject *, PyObject *const *, Py_ssize_t);
 
 static PyMethodDef common_methods[] = {
+    {"cave_prompt", _PyCFunction_CAST(fusion_prompt), METH_FASTCALL, NULL},
     {"native", _PyCFunction_CAST(fusion_native), METH_FASTCALL, NULL},
     {"page", _PyCFunction_CAST(fusion_page), METH_FASTCALL, NULL},
     {"compose", compose, METH_VARARGS, NULL},

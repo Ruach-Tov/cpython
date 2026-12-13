@@ -14,7 +14,15 @@ typedef struct {
 } FusionDefaults;
 typedef int (*FusionProducer)(FusionBuilder *, void *);
 
-typedef enum { TEXT, SLICES, TABLE, JSON_VALUE, OPEN_JSON, OPEN_HTML, CLOSE_FILTER } FusionOp;
+typedef enum {
+    TEXT, SLICES, TABLE, JSON_VALUE, OPEN_JSON, OPEN_HTML, CLOSE_FILTER,
+    FORMAT_DECIMAL, FORMAT_STRING, FORMAT_FLOAT
+} FusionOp;
+
+/* Decimal zero width 0..64, string space width -64..64 (negative
+   means left aligned), float -1 for shortest or 0..17 fixed places. */
+__attribute__((visibility("hidden")))
+int fusion_field(FusionBuilder *, FusionOp, PyObject *, int);
 __attribute__((visibility("hidden")))
 int fusion_append(FusionBuilder *, FusionOp, PyObject *);
 __attribute__((visibility("hidden")))

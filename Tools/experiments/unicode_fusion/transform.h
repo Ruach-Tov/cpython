@@ -484,6 +484,19 @@ walk_filters(Transform *t, Instruction *code, Py_ssize_t n)
             }
             break;
         }
+        case FORMAT_DECIMAL:
+        case FORMAT_FLOAT:
+            if (!t->out.data) {
+                if (reserve(&t->size, code[i].length) < 0) return 0;
+            }
+            else {
+                if (code[i].length > t->size.size - t->out.at) return 0;
+                weave_number(&code[i], &t->out);
+            }
+            break;
+        case FIXED_POINT:
+            if (!put_ascii(t, code[i].state.ascii, code[i].length)) return 0;
+            break;
         case STATIC_ASCII:
             if (!filtered_ascii(t,path,code[i].state.ascii,code[i].length)) return 0;
             break;

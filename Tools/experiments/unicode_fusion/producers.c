@@ -86,3 +86,30 @@ fusion_native(PyObject *module, PyObject *const *args, Py_ssize_t n)
     Inputs in = {PyBytes_AS_STRING(args[1]), args+2, PyBytes_GET_SIZE(args[1]), n-2};
     return fusion_build(PyModule_GetState(module), args[0] == Py_True, append_inputs, &in);
 }
+
+/* Example lowering for a known prompt shape. No Python descriptors. */
+typedef struct {
+    PyObject *turn, *room;
+} CavePrompt;
+
+static int
+append_prompt(FusionBuilder *b, void *ctx)
+{
+    CavePrompt *p = ctx;
+    APPEND(FUSION_LITERAL(b, "[turn "));
+    APPEND(fusion_field(b, FORMAT_DECIMAL, p->turn, 3));
+    APPEND(FUSION_LITERAL(b, " | room "));
+    APPEND(fusion_field(b, FORMAT_DECIMAL, p->room, 3));
+    return FUSION_LITERAL(b, "] >>> ");
+}
+
+PyObject *
+fusion_prompt(PyObject *module, PyObject *const *args, Py_ssize_t n)
+{
+    if (n != 3 || !PyBool_Check(args[0])) {
+        PyErr_SetString(PyExc_TypeError, "cave_prompt(utf8, turn, room)");
+        return NULL;
+    }
+    CavePrompt ctx = {args[1], args[2]};
+    return fusion_build(PyModule_GetState(module), args[0] == Py_True, append_prompt, &ctx);
+}

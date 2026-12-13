@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [Weave formatting instructions](FORMATTING.md) for shared field lowering, tests and Cave prompt timings.
+
 See [Colossal Cave prompt replay](CAVE.md) for a deterministic interactive text workload.
 
 See [variable-width SIMD packing](VARIABLE.md) for bounded scratch, exceptional tiles and comparisons with unicode-fusion-v2.

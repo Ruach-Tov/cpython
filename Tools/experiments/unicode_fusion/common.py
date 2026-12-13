@@ -1,4 +1,6 @@
 """Private producer descriptors. Tuple concatenation composes without rendering."""
+import _string
+import math
 import html
 import json
 from _common import compose
@@ -26,10 +28,102 @@ def quoted(program):
 def escaped_html(program):
     return ((OPEN_HTML,None),) + program + ((CLOSE,None),)
 
+FORMAT_DECIMAL, FORMAT_STRING, FORMAT_FLOAT = range(7, 10)
+
+
+def field(obj, spec='', conversion=None):
+    """Bind one already-evaluated field. Never defer a Python callback."""
+    if conversion is not None:
+        obj = {'s': str, 'r': repr, 'a': ascii}[conversion](obj)
+    if type(spec) is str:
+        if type(obj) is int and obj.bit_length() <= 64:
+            width = spec.removesuffix('d')
+            if not width:
+                return ((FORMAT_DECIMAL, (obj, 0)),)
+            if (len(width) <= 3 and width.startswith('0') and
+                    width.isascii() and width.isdecimal() and int(width) <= 64):
+                return ((FORMAT_DECIMAL, (obj, int(width))),)
+        elif type(obj) is str:
+            width = spec.removesuffix('s')
+            if not width:
+                return ((FORMAT_STRING, (obj, 0)),)
+            right = width.startswith('>')
+            if width.startswith(('<', '>')):
+                width = width[1:]
+            if (1 <= len(width) <= 2 and not width.startswith('0') and
+                    width.isascii() and width.isdecimal() and int(width) <= 64):
+                return ((FORMAT_STRING, (obj, int(width) if right else -int(width))),)
+        elif type(obj) is float:
+            if not spec and math.isfinite(obj):
+                return ((FORMAT_FLOAT, (obj, -1)),)
+            if spec == 'f':
+                return ((FORMAT_FLOAT, (obj, 6)),)
+            if spec.startswith('.') and spec.endswith('f'):
+                digits = spec[1:-1]
+                if (1 <= len(digits) <= 2 and digits.isascii() and
+                        digits.isdecimal() and int(digits) <= 17):
+                    return ((FORMAT_FLOAT, (obj, int(digits))),)
+    # Normalize str subclasses without invoking an overridden __str__.
+    return text(str.__str__(format(obj, spec)))
+
+
+def template(fmt, /, *args, **kwargs):
+    """Lower simple str.format templates. Decide fallback before any callback."""
+    def original():
+        return text(str.__str__(fmt.format(*args, **kwargs)))
+
+    if type(fmt) is not str or any(type(k) is not str for k in kwargs):
+        return original()
+    try:
+        parts = list(_string.formatter_parser(fmt))
+    except ValueError:
+        return original()
+    auto = manual = False
+    index = 0
+    bound = []
+    for literal, name, spec, conversion in parts:
+        if literal:
+            bound.append((literal, None, None))
+        if name is None:
+            continue
+        if '{' in spec or '}' in spec or conversion not in (None, 's', 'r', 'a'):
+            return original()
+        if not name:
+            if manual or index >= len(args):
+                return original()
+            auto = True
+            obj = args[index]
+            index += 1
+        elif name.isascii() and name.isdecimal() and len(name) <= 9:
+            if auto or int(name) >= len(args):
+                return original()
+            manual = True
+            obj = args[int(name)]
+        elif name.isidentifier() and name in kwargs:
+            obj = kwargs[name]
+        else:
+            return original()
+
+        bound.append((obj, spec, conversion))
+    plan = []
+    for obj, spec, conversion in bound:
+        plan.extend(text(obj) if spec is None else field(obj, spec, conversion))
+    return tuple(plan)
+
+
 def eager(program, utf8=False):
     def part(op, arg):
         if op == TEXT:
             return arg
+        if op == FORMAT_DECIMAL:
+            x, width = arg
+            return format(x, f'0{width}d')
+        if op == FORMAT_STRING:
+            x, width = arg
+            return x.rjust(width) if width > 0 else x.ljust(-width)
+        if op == FORMAT_FLOAT:
+            x, places = arg
+            return format(x, '' if places == -1 else f'.{places}f')
         if op == JSON_VALUE:
             return json.dumps(arg, ensure_ascii=False)
         if op not in (SLICES, TABLE):

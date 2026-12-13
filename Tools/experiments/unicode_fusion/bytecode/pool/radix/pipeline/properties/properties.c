@@ -4,7 +4,10 @@
 #error "The proof borrows references from mutable lists"
 #endif
 
+#include "carry/plan.h"
+
 typedef struct {
+    Alphabet forbidden;
     unsigned char reject[128];
     unsigned char integer_ok, float_ok, none_ok, true_ok, false_ok;
 } Policy;
@@ -19,17 +22,6 @@ typedef struct {
     Py_ssize_t width;
     Py_ssize_t budget;
 } Proof;
-
-static int
-alphabet_ok(const Policy *policy, const char *alphabet)
-{
-    for (; *alphabet; alphabet++) {
-        if (policy->reject[(unsigned char)*alphabet]) {
-            return 0;
-        }
-    }
-    return 1;
-}
 
 static int
 text_ok(const Policy *policy, PyObject *text)
@@ -53,11 +45,12 @@ prepare(Policy *p, PyObject *reject)
     for (Py_ssize_t i = 0; i < PyUnicode_GET_LENGTH(reject); i++) {
         p->reject[PyUnicode_1BYTE_DATA(reject)[i]] = 1;
     }
-    p->integer_ok = alphabet_ok(p, "-0123456789");
-    p->float_ok = alphabet_ok(p, "-+0123456789.einfa");
-    p->none_ok = alphabet_ok(p, "None");
-    p->true_ok = alphabet_ok(p, "True");
-    p->false_ok = alphabet_ok(p, "False");
+    p->forbidden = text_chars(reject);
+    p->integer_ok = disjoint(p->forbidden, scalar_chars[INTEGER]);
+    p->float_ok = disjoint(p->forbidden, scalar_chars[FLOATING]);
+    p->none_ok = disjoint(p->forbidden, scalar_chars[NONE_VALUE]);
+    p->true_ok = disjoint(p->forbidden, scalar_chars[TRUE_VALUE]);
+    p->false_ok = disjoint(p->forbidden, scalar_chars[FALSE_VALUE]);
 }
 
 /* An affirmative answer concerns the default str() alphabet only.
@@ -117,6 +110,10 @@ check(PyObject *self, PyObject *const *args, Py_ssize_t n)
         PyErr_SetString(PyExc_TypeError, "expected value and optional translation table");
         return NULL;
     }
+    if (IS_PLAN(args[0])) {
+        int safe = disjoint(p.forbidden, ((Plan *)args[0])->possible);
+        return PyBool_FromLong(safe && (n == 1 || covers(&p, args[1])));
+    }
     int ok = (n == 1 || (PyUnicode_CheckExact(args[0]) && covers(&p, args[1])))
              && scalar_ok(&p, args[0]);
     return PyErr_Occurred() ? NULL : PyBool_FromLong(ok);
@@ -157,12 +154,24 @@ static PyObject *
 translate(PyObject *ctx, PyObject *text)
 {
     PyObject *table = PyTuple_GET_ITEM(ctx, 1);
-    if (!PyUnicode_CheckExact(text)) {
+    if (!PyUnicode_CheckExact(text) && !IS_PLAN(text)) {
         return PyObject_CallMethod(text, "translate", "(O)", table);
     }
     Policy p;
     PyObject *fn = PyTuple_GET_ITEM(ctx, 0);
     memcpy(&p, PyBytes_AS_STRING(PyCFunction_GET_SELF(fn)), sizeof(p));
+    if (IS_PLAN(text)) {
+        PyObject *s = render_plan(text);
+        if (s == NULL) {
+            return NULL;
+        }
+        if (disjoint(p.forbidden, ((Plan *)text)->possible) && covers(&p, table)) {
+            return s;
+        }
+        PyObject *result = PyUnicode_Translate(s, table, "ignore");
+        Py_DECREF(s);
+        return result;
+    }
     if (text_ok(&p, text) && covers(&p, table)) {
         return Py_NewRef(text);
     }
@@ -298,6 +307,8 @@ prove(PyObject *self, PyObject *args)
 }
 
 static PyMethodDef methods[] = {
+    {"defer", _PyCFunction_CAST(defer_join), METH_FASTCALL, "Plan a join or decline with None."},
+    {"eager", _PyCFunction_CAST(eager), METH_FASTCALL, "Eager control for deferred join."},
     {"translator", translator, METH_VARARGS, "Bind a policy and live table to unary translation."},
     {"policy", compile_policy, METH_O, "Compile an ASCII rejection set."},
     {"excludes", prove, METH_VARARGS,
@@ -312,5 +323,5 @@ static struct PyModuleDef module = {
 PyMODINIT_FUNC
 PyInit__properties(void)
 {
-    return PyModule_Create(&module);
+    return init_plans() < 0 ? NULL : PyModule_Create(&module);
 }

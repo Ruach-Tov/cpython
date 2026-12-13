@@ -1,0 +1,96 @@
+--- a/Modules/_json.c
++++ b/Modules/_json.c
+@@ -1341,6 +1341,26 @@
+     return rval;
+ }
+ 
++/* Keep the temporary buffer out of the recursive scanner frame. */
++#define JSON_INTEGER_BUFFER_SIZE 64
++
++static Py_NO_INLINE PyObject *
++json_large_integer(int kind, const void *str, Py_ssize_t start, Py_ssize_t n)
++{
++    char token[JSON_INTEGER_BUFFER_SIZE];
++    assert(n > 0 && n < JSON_INTEGER_BUFFER_SIZE);
++    if (kind == PyUnicode_1BYTE_KIND) {
++        memcpy(token, (const char *)str + start, n);
++    }
++    else {
++        for (Py_ssize_t i = 0; i < n; i++) {
++            token[i] = (char)PyUnicode_READ(kind, str, start + i);
++        }
++    }
++    token[n] = '\0';
++    return PyLong_FromString(token, NULL, 10);
++}
++
+ static PyObject *
+ _match_number_unicode(PyScannerObject *s, PyObject *pystr, Py_ssize_t start, Py_ssize_t *next_idx_ptr) {
+     /* Read a JSON number from PyUnicode pystr.
+@@ -1374,20 +1394,32 @@
+         }
+     }
+ 
+-    /* read as many integer digits as we find as long as it doesn't start with 0 */
+-    if (PyUnicode_READ(kind, str, idx) >= '1' && PyUnicode_READ(kind, str, idx) <= '9') {
+-        idx++;
+-        while (idx <= end_idx && PyUnicode_READ(kind, str, idx) >= '0' && PyUnicode_READ(kind, str, idx) <= '9') idx++;
+-    }
+-    /* if it starts with 0 we only expect one integer digit */
+-    else if (PyUnicode_READ(kind, str, idx) == '0') {
+-        idx++;
+-    }
+-    /* no integer digits, error */
+-    else {
++    /* Accumulate at most 19 digits: 10**19 - 1 fits in uint64_t.
++       Keep scanning longer tokens for the ordinary conversion path. */
++    Py_ssize_t digits = idx;
++    Py_UCS4 first = PyUnicode_READ(kind, str, idx);
++    if (first < '0' || first > '9') {
+         raise_stop_iteration(start);
+         return NULL;
+     }
++    uint64_t magnitude = first - '0';
++    idx++;
++    if (first != '0') {
++        Py_ssize_t last = digits + Py_MIN(end_idx - digits, 18);
++        while (idx <= last) {
++            Py_UCS4 digit = PyUnicode_READ(kind, str, idx) - '0';
++            if (digit > 9) {
++                break;
++            }
++            magnitude = magnitude * 10 + digit;
++            idx++;
++        }
++        if (idx > last) {
++            while (idx <= end_idx && PyUnicode_READ(kind, str, idx) - (Py_UCS4)'0' <= 9) {
++                idx++;
++            }
++        }
++    }
+ 
+     /* if the next char is '.' followed by a digit then read all float digits */
+     if (idx < end_idx && PyUnicode_READ(kind, str, idx) == '.' && PyUnicode_READ(kind, str, idx + 1) >= '0' && PyUnicode_READ(kind, str, idx + 1) <= '9') {
+@@ -1416,6 +1448,22 @@
+         }
+     }
+ 
++    /* The fraction and exponent grammar (including backtracking) has
++       now established the token type and boundary. Hooks get the original
++       spelling, and large integers retain the digit limit and errors. */
++    if (!is_float && s->parse_int == (PyObject *)&PyLong_Type) {
++        if (idx - digits <= 19 && magnitude <= INT64_MAX) {
++            *next_idx_ptr = idx;
++            int64_t value = (int64_t)magnitude;
++            return PyLong_FromInt64(digits == start ? value : -value);
++        }
++        Py_ssize_t n = idx - start;
++        if (n < JSON_INTEGER_BUFFER_SIZE) {
++            *next_idx_ptr = idx;
++            return json_large_integer(kind, str, start, n);
++        }
++    }
++
+     if (is_float && s->parse_float != (PyObject *)&PyFloat_Type)
+         custom_func = s->parse_float;
+     else if (!is_float && s->parse_int != (PyObject *) &PyLong_Type)

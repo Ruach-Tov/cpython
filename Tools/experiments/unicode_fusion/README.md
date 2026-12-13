@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [short-field profiling](SHORT.md) for the 64-byte regression, scalar cutoff and isolated sizing and replay probes.
+
 See [active classifiers and clean groups](CLASSIFIER.md) for the implementation, LLVM comparison and paired sweeps.
 
 See [plain ASCII profile](ASCII_PROFILE.md) for the regression analysis and isolated probes.

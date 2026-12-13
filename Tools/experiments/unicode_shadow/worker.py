@@ -32,5 +32,12 @@ pyperf.Runner.bench_func=regular
 pyperf.Runner.bench_time_func=timed
 pyperf.Runner.bench_async_func=asynchronous
 pyperf.Runner.bench_command=command
-runpy.run_path(str(script),run_name='__main__')
+if out.name=='dask':
+    import dask.distributed as dd
+    dd.Scheduler=functools.partial(dd.Scheduler,host='127.0.0.1')
+    dd.Worker=functools.partial(dd.Worker,host='127.0.0.1')
+if out.name=='sphinx':
+    sys.path.insert(0,str(Path('sdeps').resolve()))
+import builtins
+runpy.run_path(str(script),run_name='__main__',init_globals={'__builtins__':builtins})
 

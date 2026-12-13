@@ -18,7 +18,7 @@ def run(line):
         r=sp.run(cmd,stdout=sp.PIPE,stderr=sp.STDOUT,timeout=180,
                   env=dict(os.environ,PYTHONHASHSEED='1',OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1'))
         msg=r.stdout.decode(errors='replace')[-1500:]
-        ok=not r.returncode and any(dest.glob('*.trace'))
+        ok=not r.returncode and 'Traceback' not in msg and any(dest.glob('*.trace'))
     except sp.TimeoutExpired:
         ok=False
         msg='Timeout'
@@ -26,6 +26,7 @@ def run(line):
     if ok:(dest/'error').unlink(missing_ok=True)
     print(name,'ok' if ok else (msg.strip().split('\n')[-1] or 'no samples'),flush=True)
 lines=[line for line in (base/'MANIFEST').read_text().splitlines() if '<local' in line and not line.startswith('#')]
+if len(sys.argv)>1:lines=[x for x in lines if x.split()[0] in sys.argv[1:]]
 with cf.ThreadPoolExecutor(max_workers=3) as pool:
     list(pool.map(run,lines))
 

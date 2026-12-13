@@ -1,5 +1,7 @@
 # Private Unicode assembly on stock CPython
 
+See [SIMD across field boundaries](LANES.md) for grouped classification and replay of 16- and 32-byte slices.
+
 See [single-pass tile sizing](TILE.md) for the removal of span descriptors and key remapping.
 
 See [dirty 16-byte field profiling](DIRTY16.md) for sizing costs, escape position and a within-field emission probe.

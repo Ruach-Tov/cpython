@@ -45,16 +45,20 @@ fusion_page(PyObject *module, PyObject *const *args, Py_ssize_t n)
 typedef struct {
     const char *ops;
     PyObject *const *values;
-    Py_ssize_t count;
+    Py_ssize_t count, operands;
 } Inputs;
 
 static int
 append_inputs(FusionBuilder *b, void *ctx)
 {
     Inputs *in = ctx;
+    Py_ssize_t k = 0;
     for (Py_ssize_t i = 0; i < in->count; i++) {
         FusionOp op;
         switch (in->ops[i]) {
+            case 'q': APPEND(FUSION_BEGIN_JSON(b)); continue;
+            case 'a': APPEND(FUSION_BEGIN_HTML(b)); continue;
+            case 'e': APPEND(FUSION_END(b)); continue;
             case 't': op = TEXT; break;
             case 's': op = SLICES; break;
             case 'h': op = TABLE; break;
@@ -63,19 +67,22 @@ append_inputs(FusionBuilder *b, void *ctx)
                 PyErr_Format(PyExc_ValueError, "bad operation at index %zd", i);
                 return -1;
         }
-        APPEND(fusion_append(b, op, in->values[i]));
+        if (k == in->operands) goto mismatch;
+        APPEND(fusion_append(b, op, in->values[k++]));
     }
-    return 1;
+    if (k == in->operands) return 1;
+mismatch:
+    PyErr_SetString(PyExc_TypeError, "one input per data operation required");
+    return -1;
 }
 
 PyObject *
 fusion_native(PyObject *module, PyObject *const *args, Py_ssize_t n)
 {
-    if (n < 2 || !PyBool_Check(args[0]) || !PyBytes_CheckExact(args[1]) ||
-        PyBytes_GET_SIZE(args[1]) != n-2) {
+    if (n < 2 || !PyBool_Check(args[0]) || !PyBytes_CheckExact(args[1])) {
         PyErr_SetString(PyExc_TypeError, "native(utf8, opcode_bytes, one input per opcode)");
         return NULL;
     }
-    Inputs in = {PyBytes_AS_STRING(args[1]), args+2, n-2};
+    Inputs in = {PyBytes_AS_STRING(args[1]), args+2, PyBytes_GET_SIZE(args[1]), n-2};
     return fusion_build(PyModule_GetState(module), args[0] == Py_True, append_inputs, &in);
 }

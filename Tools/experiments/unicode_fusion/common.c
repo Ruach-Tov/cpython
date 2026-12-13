@@ -4,7 +4,7 @@
 #include "runs.h"
 
 #include "builder.h"
-enum InternalOpcode { STATIC_ASCII = JSON_VALUE+1, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
+enum InternalOpcode { STATIC_ASCII = CLOSE_FILTER+1, FIXED_UTF8, DENSE_UTF8, ASCII_SLICES };
 typedef union {
     Nested unicode;
     u8_Nested utf8;
@@ -264,9 +264,12 @@ write_instruction(Instruction *ins, PyObject *result, Output *out)
     return 0;
 }
 
+#include "transform.h"
+
 struct FusionBuilder {
     Instruction *code;
     Py_ssize_t count, capacity;
+    int filtered;
 };
 
 static Instruction *
@@ -299,9 +302,13 @@ next_slot(FusionBuilder *b)
 int
 fusion_append(FusionBuilder *b, FusionOp op, PyObject *src)
 {
-    if ((unsigned)op > JSON_VALUE || !src) {
+    if ((unsigned)op > CLOSE_FILTER || !src) {
         PyErr_SetString(PyExc_SystemError, "invalid fusion operand");
         return -1;
+    }
+    if (op >= OPEN_JSON) {
+        if (src != Py_None) return 0;
+        b->filtered = 1;
     }
     if ((op == TABLE || op == SLICES) &&
         !PyTuple_CheckExact(src) && !PyList_CheckExact(src)) return 0;
@@ -344,7 +351,7 @@ fusion_build(const FusionDefaults *defaults, int bytes, FusionProducer producer,
         return NULL;
     }
     Instruction local[8];
-    FusionBuilder builder = {local, 0, 8};
+    FusionBuilder builder = {local, 0, 8, 0};
     int ok = producer(&builder, context);
     Instruction *code = builder.code;
     Py_ssize_t n = builder.count;
@@ -355,6 +362,10 @@ fusion_build(const FusionDefaults *defaults, int bytes, FusionProducer producer,
     PyEncoderObject enc = {.allow_nan=1};
     Size size = {0,127,0};
     if (ok != 1 || PyErr_Occurred()) goto unsupported;
+    if (builder.filtered) {
+        result = transformed_result(code, n, bytes);
+        goto done;
+    }
     /* Collection is complete. No callback or tracked allocation from
        the first JSON sizing walk through the last emission. */
     for (Py_ssize_t i = 0; i < n; i++) {
@@ -407,7 +418,7 @@ append_descriptors(FusionBuilder *builder, void *ctx)
         if (!PyTuple_CheckExact(pair) || PyTuple_GET_SIZE(pair) != 2 ||
             !PyLong_CheckExact(PyTuple_GET_ITEM(pair, 0))) return 0;
         long op = PyLong_AsLong(PyTuple_GET_ITEM(pair, 0));
-        if (op < TEXT || op > JSON_VALUE) return PyErr_Occurred() ? -1 : 0;
+        if (op < TEXT || op > CLOSE_FILTER) return PyErr_Occurred() ? -1 : 0;
         int rc = fusion_append(builder, (FusionOp)op, PyTuple_GET_ITEM(pair, 1));
         if (rc != 1) return rc;
     }

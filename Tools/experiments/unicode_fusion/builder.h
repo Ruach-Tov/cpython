@@ -14,12 +14,17 @@ typedef struct {
 } FusionDefaults;
 typedef int (*FusionProducer)(FusionBuilder *, void *);
 
-typedef enum { TEXT, SLICES, TABLE, JSON_VALUE } FusionOp;
+typedef enum { TEXT, SLICES, TABLE, JSON_VALUE, OPEN_JSON, OPEN_HTML, CLOSE_FILTER } FusionOp;
 __attribute__((visibility("hidden")))
 int fusion_append(FusionBuilder *, FusionOp, PyObject *);
 __attribute__((visibility("hidden")))
 int fusion_ascii_static(FusionBuilder *, const char *, Py_ssize_t);
 #define FUSION_LITERAL(b, s) fusion_ascii_static((b), "" s, sizeof(s)-1)
+
+/* Markers delimit subprograms. Close the most recently opened filter. */
+#define FUSION_BEGIN_JSON(b) fusion_append((b), OPEN_JSON, Py_None)
+#define FUSION_BEGIN_HTML(b) fusion_append((b), OPEN_HTML, Py_None)
+#define FUSION_END(b) fusion_append((b), CLOSE_FILTER, Py_None)
 
 /* New reference to str or bytes. Py_None requests eager fallback.
    NULL propagates an exception. */

@@ -1,0 +1,3 @@
+case,dtype,mode,reference,candidate,ratio,min,max
+fixed,float32,parse,v1,initial,0.8334,0.8311,0.9137
+fixed,float32,transform,v1,initial,0.8909,0.8647,0.9614

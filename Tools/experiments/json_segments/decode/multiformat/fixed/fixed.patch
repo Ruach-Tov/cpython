@@ -1,0 +1,42 @@
+--- a/matrix.h
++++ b/matrix.h
+@@ -99,7 +99,7 @@
+ }
+ 
+ /* Round a positive, bounded decimal ratio with a single integer division.
+-   Here n < 10^15 and d <= 10^18. The normalized numerator is below
++   Here n < 10^15 (or n < 10^18 if d=1), d <= 10^18. The normalized numerator is below
+    2^24 * 10^18, and every nonzero result is a normal binary32. */
+ static inline float
+ fixed32(uint64_t n, uint64_t d)
+@@ -169,15 +169,21 @@
+             places = 0;
+         }
+         if (places < 0 || places > 18) goto general;
+-        /* Both operands must be exactly representable before division.
+-           Integral tokens can round directly in the uint64 -> float cast. */
+-        if (!places || (value <= (1U << 24) && places <= 10)) {
+-            float f = (float)value;
+-            if (places) f /= (float)scale[places];
+-            *result = negative ? -f : f;
+-            return 1;
+-        }
+-        float f = fixed32(value, (uint64_t)scale[places]);
++        /* With a fractional part both operands are exact in binary64.
++           For expanded integers only the cast can round (divisor 1).
++           All nonzero results here are normal in binary32. A binary64
++           estimate cannot cross an exactly representable midpoint.
++           At a midpoint consult the original ratio to recover the side
++           of the tie. The low 53-24 bits then read 100...0. */
++        double estimate = (double)value / scale[places];
++        uint64_t pattern;
++        memcpy(&pattern, &estimate, sizeof(pattern));
++        float f;
++        const uint64_t half = UINT64_C(1) << (DBL_MANT_DIG - FLT_MANT_DIG - 1);
++        if ((pattern & (2*half-1)) == half)
++            f = fixed32(value, (uint64_t)scale[places]);
++        else
++            f = (float)estimate;
+         *result = negative ? -f : f;
+         return 1;
+     }

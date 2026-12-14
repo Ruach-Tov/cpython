@@ -1,0 +1,22 @@
+--- a/csv_matrix.h
++++ b/csv_matrix.h
+@@ -88,6 +88,7 @@
+         int defer = p->withdraw && recent;
+         uint32_t pending = 0;
+         int next = 0, feature = 0;
++        Py_ssize_t next_text = !header && out.count ? textcol[sequence[0]] : -1;
+         Py_ssize_t col = 0;
+         for (;;) {
+             int quoted = i < n && s[i] == '"';
+@@ -119,9 +120,10 @@
+                 }
+             }
+             else {
+-                while (feature < out.count && textcol[sequence[feature]] == col) {
++                while (next_text == col) {
+                     int k = sequence[feature++];
+                     out.spans[k] = (NumericSpan){start, size, doubled};
++                    next_text = feature < out.count ? textcol[sequence[feature]] : -1;
+                 }
+                 int slot = -1;
+                 if (dense && col < count) slot = order[col];

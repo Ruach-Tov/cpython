@@ -1,0 +1,11 @@
+shape,reference,speedup,low,high,demand_calls,demand_bytes
+xml_attributes2,prior,1.0033,0.9289,1.19,46.0,11311.0
+xml_attributes2,tree,3.0501,2.9997,3.3791,46.0,11311.0
+xml_children2,tree,2.8298,2.4928,3.919,49.0,11207.0
+xml_children2,prior,0.9852,0.9079,1.2042,49.0,11207.0
+xml_attributes40,prior,0.9847,0.7711,1.0657,86.0,15359.0
+xml_attributes40,tree,2.309,1.8941,3.1957,86.0,15359.0
+xml_children40,prior,0.9503,0.8296,1.0487,88.0,15887.0
+xml_children40,tree,2.7017,2.5979,2.7625,88.0,15887.0
+nested_0,tree,3.251,2.7971,5.0317,54.0,11935.0
+nested_38,tree,3.1511,2.8695,3.5418,93.0,16615.0

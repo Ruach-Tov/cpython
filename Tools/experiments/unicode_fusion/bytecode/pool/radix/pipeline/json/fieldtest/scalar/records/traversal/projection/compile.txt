@@ -1,0 +1,2 @@
+median microseconds ordinary, opt-in, paired difference
+43.34383 87.7881 45.90363

@@ -1,0 +1,734 @@
+--- a/unified.py
++++ b/unified.py
+@@ -56,15 +56,70 @@
+         emit(ast.parse(expr, mode='eval').body)
+         code.extend((SUM, 0))
+ 
+-    # Bind the guard after emitting the reductions so the existing product
+-    # program stays byte-for-byte identical. Aliases share an operand slot.
+-    guard = -1
+-    if where is not None:
+-        if type(where) is not str or where not in fields:
+-            raise ValueError('where must name a declared field')
+-        emit(ast.Name(where, ast.Load()))
+-        guard = code[-1]
+-        del code[-2:]
++    # A decision is a field test with two continuation indices.
++    # 0 rejects and 1 accepts. Intern identical continuations across sums.
++    conditions = where if type(where) is tuple else (where,) * len(expressions)
++    if len(conditions) != len(expressions):
++        raise ValueError('expected one condition per output')
++    nodes = {}
++
++    def branch(node, no, yes):
++        if isinstance(node, ast.Name) and node.id in fields:
++            emit(node)
++            slot = code[-1]
++            del code[-2:]
++            key = (slot, no, yes)
++            index = nodes.setdefault(key, len(nodes)+2)
++            if index >= 66:
++                raise ValueError('at most 64 predicate tests')
++            return index
++        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
++            return branch(node.operand, yes, no)
++        if isinstance(node, ast.BoolOp):
++            last = branch(node.values[-1], no, yes)
++            for item in reversed(node.values[:-1]):
++                if isinstance(node.op, ast.And):
++                    last = branch(item, no, last)
++                else:
++                    last = branch(item, last, yes)
++            return last
++        raise ValueError('conditions support field names, and, or, not')
++
++    def decision(condition):
++        if condition is None:
++            return 1
++        if type(condition) is not str:
++            raise ValueError('expected a condition string or None')
++        if condition in fields:
++            return branch(ast.Name(condition, ast.Load()), 0, 1)
++        try:
++            test = ast.parse(condition, mode='eval').body
++        except SyntaxError as exc:
++            raise ValueError('invalid condition') from exc
++        return branch(test, 0, 1)
++
++    # Optional source form. Parse a restricted lambda as data and never
++    # call user code. Formal names are field aliases, with no free names.
++    fn = None
++    if type(where) is str and where not in fields:
++        try:
++            fn = ast.parse(where, mode='eval').body
++        except SyntaxError as exc:
++            raise ValueError('invalid condition') from exc
++    if isinstance(fn, ast.Lambda):
++        args = fn.args
++        names = {a.arg for a in args.args}
++        if (args.posonlyargs or args.kwonlyargs or args.vararg or args.kwarg
++                or args.defaults or not names.issubset(fields)
++                or any(n.id not in names for n in ast.walk(fn.body) if isinstance(n, ast.Name))):
++            raise ValueError('expected only field parameters in decision lambda')
++        bodies = fn.body.elts if isinstance(fn.body, ast.Tuple) else [fn.body] * len(expressions)
++        if len(bodies) != len(expressions):
++            raise ValueError('expected one decision per reduction')
++        roots = bytes(branch(body, 0, 1) for body in bodies)
++    else:
++        roots = bytes(decision(c) for c in conditions)
++    graph = bytes(x for node in nodes for x in node)
+     # State zero is the record. Emit each common prefix just once.
+     states = {(): 0}
+     edges = []
+@@ -77,7 +132,8 @@
+         edges[states[path]-1][2] = slot
+     edges = tuple(map(tuple, edges))
+     code = bytes(code)
+-    return Plan(tuple(paths), edges, code, _unified.compile(edges, code, guard, withdraw), guard)
++    program = _unified.compile(edges, code, -1, withdraw, roots, graph)
++    return Plan(tuple(paths), edges, code, program, -1, roots, graph)
+ 
+ 
+ @dataclass(frozen=True, slots=True)
+@@ -87,6 +143,26 @@
+     code: bytes
+     program: object
+     guard: int = -1
++    roots: bytes = b""
++    graph: bytes = b""
++
++    def decide(self, known):
++        """Inspect payload demands and outstanding tests for a partial record."""
++        seen = truth = 0
++        for name, value in known.items():
++            path = (name,) if type(name) is str else name
++            bit = 1 << self.paths.index(path)
++            if type(value) not in (bool, int) or seen & bit:
++                raise ValueError('expected one boolean or integer per known test')
++            seen |= bit
++            if value:
++                truth |= bit
++        required, possible, waiting, enabled = _unified.decide(self.program, seen, truth)
++
++        def names(bits):
++            return frozenset(p for i, p in enumerate(self.paths) if bits & (1 << i))
++        return Decision(names(required), names(possible & ~required), names(waiting),
++                        tuple(i for i in range(self.code[::2].count(SUM)) if enabled & (1 << i)))
+ 
+     def json(self):
+         decoder = json.JSONDecoder()
+@@ -156,27 +232,50 @@
+     def evaluate(self, rows, read):
+         totals = [0] * self.code[::2].count(SUM)
+         for row in rows:
+-            if self.guard >= 0:
+-                active = read(row, self.paths[self.guard])
+-                if not active:
+-                    continue
+-            values = [active if i == self.guard else read(row, path)
+-                      for i, path in enumerate(self.paths)]
++            cache = {}
++
++            def get(i):
++                if i not in cache:
++                    cache[i] = read(row, self.paths[i])
++                return cache[i]
++
++            def enabled(out):
++                if not self.roots:  # Earlier two-field frontend
++                    return self.guard < 0 or bool(get(self.guard))
++                pc = self.roots[out]
++                while pc >= 2:
++                    pos = (pc - 2) * 3
++                    pc = self.graph[pos + 1 + bool(get(self.graph[pos]))]
++                return pc
++
+             stack = []
+             out = 0
++            active = enabled(out)
+             for op, arg in zip(self.code[::2], self.code[1::2]):
+-                if op == LOAD:
+-                    stack.append(values[arg])
+-                elif op == SUM:
+-                    totals[out] += stack.pop()
++                if op == SUM:
++                    if active:
++                        totals[out] += stack.pop()
+                     out += 1
+-                else:
+-                    right = stack.pop()
+-                    stack[-1] = ARITH[op](stack[-1], right)
++                    if out < len(totals):
++                        active = enabled(out)
++                elif active:
++                    if op == LOAD:
++                        stack.append(get(arg))
++                    else:
++                        right = stack.pop()
++                        stack[-1] = ARITH[op](stack[-1], right)
+         return tuple(totals)
+ 
+ 
+ @dataclass(frozen=True, slots=True)
++class Decision:
++    required: frozenset
++    conditional: frozenset
++    waiting: frozenset
++    enabled: tuple
++
++
++@dataclass(frozen=True, slots=True)
+ class Bound:
+     plan: Plan
+     native: object
+--- a/machine.h
++++ b/machine.h
+@@ -1,6 +1,6 @@
+ /* Shared, producer-independent reduction state. Include after weave.h. */
+ enum { STATES = 256, DEMAND_SLOTS = 32, OUTPUTS = 16, WORDS = 256 };
+-#define PROGRAM "weave.conditional.v1"
++#define PROGRAM "weave.decision.v1"
+ #define BIT(i) (UINT32_C(1) << (i))
+ 
+ /* State zero is the record. Zero links terminate sibling lists. */
+@@ -13,15 +13,26 @@
+ } State;
+ 
+ typedef struct {
++    uint32_t possible, required, waiting, enabled;
++} Decision;
++
++typedef struct {
+     PyObject *owner;
++    Decision *table;
++    uint8_t stride[DEMAND_SLOTS];
+     int count, outputs, size, product, guard, withdraw;
++    uint32_t tests, operands[OUTPUTS];
++    uint16_t start[OUTPUTS+1];
++    uint8_t roots[OUTPUTS], graph[64][3];
++    int nodes;
+     uint8_t code[2 * WORDS];
+     State states[];
+ } Program;
+ 
+ typedef struct {
+     Program *p;
+-    uint32_t seen;
++    uint32_t seen, invalid, possible, required, waiting, enabled;
++    int dirty, index;
+     int64_t values[DEMAND_SLOTS], totals[OUTPUTS];
+ #ifdef DEMAND_COUNTS
+     unsigned long long stored, deferred, resumed, rejected, reduced;
+@@ -34,18 +45,99 @@
+ #  define COUNT(row, field) ((void)0)
+ #endif
+ 
+-/* A false JSON guard is provisional until the record closes. */
++/* Evaluate the continuations bottom up, once per change in known tests.
++   A later false in (a and b) can retire payloads before a arrives.
++   The read of a still matters: it could raise. Track that separately. */
++static inline void
++decide(Row *r)
++{
++    if (!r->dirty) return;
++    const Program *p = r->p;
++    if (p->table) {
++        const Decision *d = p->table + r->index;
++        r->possible = d->possible;
++        r->required = d->required;
++        r->waiting = d->waiting;
++        r->enabled = d->enabled;
++        r->dirty = 0;
++        return;
++    }
++    enum { NO = 1, YES = 2 };
++    uint8_t outcomes[66] = {NO, YES};
++    uint32_t waiting[66];
++    waiting[0] = waiting[1] = 0;
++    for (int i = 0; i < p->nodes; i++) {
++        const uint8_t *node = p->graph[i];
++        unsigned slot = node[0], lo = node[1], hi = node[2];
++        if ((r->seen & ~r->invalid) & BIT(slot)) {
++            unsigned next = r->values[slot] ? hi : lo;
++            outcomes[i+2] = outcomes[next];
++            waiting[i+2] = waiting[next];
++        }
++        else {
++            outcomes[i+2] = outcomes[lo] | outcomes[hi];
++            waiting[i+2] = waiting[lo] | waiting[hi] | BIT(slot);
++        }
++    }
++    r->possible = r->required = r->waiting = r->enabled = 0;
++    for (int i = 0; i < p->outputs; i++) {
++        int root = p->roots[i];
++        r->waiting |= waiting[root];
++        if (outcomes[root] & YES) r->possible |= p->operands[i];
++        if (outcomes[root] == YES) {
++            r->enabled |= BIT(i);
++            r->required |= p->operands[i];
++        }
++    }
++    r->dirty = 0;
++}
++
++static inline void
++reset_row(Row *r)
++{
++    r->index = 0;
++    r->seen = r->invalid = 0;
++    r->dirty = 1;
++}
++
++/* JSON replacement can invalidate a whole subtree, including tests. */
++static inline void
++forget(Row *r, uint32_t mask)
++{
++    uint32_t old = mask & r->p->tests & r->seen;
++    while (old) {
++        int i = __builtin_ctz(old);
++        old &= old - 1;
++        r->index -= r->p->stride[i] * (1 + (r->values[i] != 0));
++        r->dirty = 1;
++    }
++    r->seen &= ~mask;
++}
++
++static inline uint32_t
++wanted(Row *r)
++{
++    if (!r->p->withdraw) return UINT32_MAX;
++    decide(r);
++    return r->possible | r->waiting;
++}
++
+ static inline int
+-inactive(const Row *row)
++delay_slot(Row *r, int slot)
+ {
+-    int g = row->p->guard;
+-    return g >= 0 && (row->seen & BIT(g)) && !row->values[g];
++    if (!r->p->withdraw || (r->p->tests & BIT(slot))) return 0;
++    decide(r);
++    return !(r->required & BIT(slot));
+ }
+ 
+ static inline void
+ put_integer(Row *t, int slot, int64_t value)
+ {
+-    if (slot != t->p->guard) COUNT(t, stored);
++    if (t->p->tests & BIT(slot)) {
++        t->index += t->p->stride[slot] * (1 + (value != 0));
++        t->dirty = 1;
++    }
++    else COUNT(t, stored);
+     t->values[slot] = value;
+     t->seen |= BIT(slot);
+ }
+@@ -54,31 +146,37 @@
+ reduce_row(Row *t)
+ {
+     Program *p = t->p;
+-    if (inactive(t)) {
++    decide(t);
++    if (t->waiting || (t->required & (~t->seen | t->invalid))) return 0;
++    if (!t->enabled) {
+         COUNT(t, rejected);
+         return 1;
+     }
+     COUNT(t, reduced);
+-    if (t->seen != p->states[0].needs) return 0;
+     if (p->product) {
+         int64_t value;
+         return !__builtin_mul_overflow(t->values[0], t->values[1], &value) &&
+                !__builtin_add_overflow(t->totals[0], value, &t->totals[0]);
+     }
+     int64_t stack[WORDS];
+-    int top = 0, out = 0;
+-    for (int i = 0; i < p->size; i += 2) {
+-        int op = p->code[i];
+-        if (op == W_LOAD) stack[top++] = t->values[p->code[i+1]];
+-        else if (op == W_SUM) {
+-            int64_t *v = &t->totals[out++];
+-            if (__builtin_add_overflow(*v, stack[--top], v)) return 0;
+-        }
+-        else {
+-            int64_t b = stack[--top], *a = &stack[top-1];
+-            if (op == W_ADD ? __builtin_add_overflow(*a, b, a) :
+-                op == W_SUB ? __builtin_sub_overflow(*a, b, a) :
+-                              __builtin_mul_overflow(*a, b, a)) return 0;
++    uint32_t active = t->enabled;
++    while (active) {
++        int out = __builtin_ctz(active);
++        active &= active - 1;
++        int top = 0;
++        for (int i = p->start[out]; i < p->start[out+1]; i += 2) {
++            int op = p->code[i];
++            if (op == W_LOAD) stack[top++] = t->values[p->code[i+1]];
++            else if (op == W_SUM) {
++                int64_t *v = &t->totals[out];
++                if (__builtin_add_overflow(*v, stack[--top], v)) return 0;
++            }
++            else {
++                int64_t b = stack[--top], *a = &stack[top-1];
++                if (op == W_ADD ? __builtin_add_overflow(*a, b, a) :
++                    op == W_SUB ? __builtin_sub_overflow(*a, b, a) :
++                                  __builtin_mul_overflow(*a, b, a)) return 0;
++            }
+         }
+     }
+     return 1;
+--- a/unified.c
++++ b/unified.c
+@@ -11,6 +11,7 @@
+ {
+     Program *p = PyCapsule_GetPointer(capsule, PROGRAM);
+     Py_DECREF(p->owner);
++    PyMem_Free(p->table);
+     PyMem_Free(p);
+ }
+ 
+@@ -24,7 +25,7 @@
+ }
+ 
+ static int
+-validate(Program *p, PyObject *edges, PyObject *code)
++validate(Program *p, PyObject *edges, PyObject *code, PyObject *roots, PyObject *graph)
+ {
+     State *root = p->states;
+     root->slot = -1;
+@@ -67,12 +68,15 @@
+         unsigned op = p->code[i], arg = p->code[i+1];
+         if (op == W_LOAD) {
+             if (arg >= DEMAND_SLOTS) return 0;
++            if (p->outputs >= OUTPUTS) return 0;
++            p->operands[p->outputs] |= BIT(arg);
+             used |= BIT(arg);
+             depth++;
+         }
+         else if (arg) return 0;
+         else if (op == W_SUM) {
+             if (depth != 1 || ++p->outputs > OUTPUTS) return 0;
++            p->start[p->outputs] = (uint16_t)(i + 2);
+             depth = 0;
+         }
+         else if (op >= W_ADD && op <= W_MUL && depth >= 2) depth--;
+@@ -80,16 +84,102 @@
+     }
+     static const uint8_t product[] = {W_LOAD, 0, W_LOAD, 1, W_MUL, 0, W_SUM, 0};
+     p->product = size == sizeof(product) && !memcmp(p->code, product, size);
+-    if (p->guard >= 0) used |= BIT(p->guard);
++    if (roots || graph) {
++        if (!roots || !graph || p->guard >= 0 || !PyBytes_CheckExact(roots) ||
++            !PyBytes_CheckExact(graph) || PyBytes_GET_SIZE(roots) != p->outputs ||
++            PyBytes_GET_SIZE(graph) % 3 ||
++            PyBytes_GET_SIZE(graph) > (Py_ssize_t)sizeof(p->graph)) return 0;
++        p->nodes = (int)PyBytes_GET_SIZE(graph) / 3;
++        memcpy(p->graph, PyBytes_AS_STRING(graph), PyBytes_GET_SIZE(graph));
++        memcpy(p->roots, PyBytes_AS_STRING(roots), p->outputs);
++        for (int i = 0; i < p->nodes; i++) {
++            const uint8_t *node = p->graph[i];
++            if (node[0] >= DEMAND_SLOTS || node[1] >= i+2 || node[2] >= i+2)
++                return 0;  /* Only backward edges. */
++            p->tests |= BIT(node[0]);
++        }
++        for (int i = 0; i < p->outputs; i++)
++            if (p->roots[i] >= p->nodes+2) return 0;
++    }
++    else {
++        if (p->guard >= 0) {
++            p->nodes = 1;
++            p->graph[0][0] = p->guard;
++            p->graph[0][2] = 1;
++            p->tests = BIT(p->guard);
++        }
++        memset(p->roots, p->guard >= 0 ? 2 : 1, p->outputs);
++    }
++    p->withdraw = p->withdraw && p->tests;
++    used |= p->tests;
+     return !depth && slots && used == slots;
+ }
+ 
++/* Each predicate is unknown (0), false (1) or true (2). Fill complete
++   assignments first. Merge BOTH branches of an unknown, retaining the
++   intersection of their operand unions. This also captures a value needed
++   by complementary consumers before either consumer is decided. */
++static int
++compile_table(Program *p)
++{
++    if (!p->tests || __builtin_popcount(p->tests) > 5) return 1;
++    int size = 1;
++    for (uint32_t m = p->tests; m; m &= m-1) {
++        p->stride[__builtin_ctz(m)] = (uint8_t)size;
++        size *= 3;
++    }
++    p->table = PyMem_Calloc(size, sizeof(Decision));
++    if (!p->table) {
++        PyErr_NoMemory();
++        return 0;
++    }
++    for (int i = size-1; i >= 0; i--) {
++        Decision *d = p->table + i;
++        uint32_t unknown = 0;
++        for (uint32_t m = p->tests; m; m &= m-1) {
++            int k = __builtin_ctz(m);
++            if ((i / p->stride[k]) % 3 == 0) unknown |= BIT(k);
++        }
++        if (unknown) {
++            int step = p->stride[__builtin_ctz(unknown)];
++            const Decision *a = d + step, *b = a + step;
++            d->possible = a->possible | b->possible;
++            d->required = a->required & b->required;
++            d->enabled = a->enabled & b->enabled;
++            d->waiting = a->waiting | b->waiting;
++        }
++        else {
++            for (int out = 0; out < p->outputs; out++) {
++                int pc = p->roots[out];
++                while (pc >= 2) {
++                    const uint8_t *node = p->graph[pc-2];
++                    d->waiting |= BIT(node[0]);
++                    pc = node[(i / p->stride[node[0]]) % 3];
++                }
++                if (pc) {
++                    d->enabled |= BIT(out);
++                    d->possible |= p->operands[out];
++                }
++            }
++            d->required = d->possible;
++        }
++    }
++    /* Keep all read sets during merging, then remove known inputs. */
++    for (int i = 0; i < size; i++) {
++        for (uint32_t m = p->tests; m; m &= m-1) {
++            int k = __builtin_ctz(m);
++            if ((i / p->stride[k]) % 3) p->table[i].waiting &= ~BIT(k);
++        }
++    }
++    return 1;
++}
++
+ static PyObject *
+ compile_plan(PyObject *module, PyObject *args)
+ {
+-    PyObject *edges, *code;
++    PyObject *edges, *code, *roots = NULL, *graph = NULL;
+     int guard = -1, withdraw = 1;
+-    if (!PyArg_ParseTuple(args, "OO|ip", &edges, &code, &guard, &withdraw)) return NULL;
++    if (!PyArg_ParseTuple(args, "OO|ipOO", &edges, &code, &guard, &withdraw, &roots, &graph)) return NULL;
+     if (guard < -1 || guard >= DEMAND_SLOTS) {
+         PyErr_SetString(PyExc_ValueError, "invalid predicate slot");
+         return NULL;
+@@ -104,14 +194,21 @@
+     if (!p) return PyErr_NoMemory();
+     p->count = n;
+     p->guard = guard;
+-    p->withdraw = withdraw && guard >= 0;
+-    if (!validate(p, edges, code)) {
++    p->withdraw = withdraw;
++    if (!validate(p, edges, code, roots, graph)) {
+         PyMem_Free(p);
+         if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid demand program");
+         return NULL;
+     }
++    if (!compile_table(p)) {
++        PyMem_Free(p);
++        return NULL;
++    }
+     PyObject *result = PyCapsule_New(p, PROGRAM, release);
+-    if (!result) PyMem_Free(p);
++    if (!result) {
++        PyMem_Free(p->table);
++        PyMem_Free(p);
++    }
+     else p->owner = Py_NewRef(args);
+     return result;
+ }
+@@ -124,7 +221,7 @@
+     State record;
+     uint32_t attributes;
+     Py_ssize_t depth, skip;
+-    int state, failed, pending, digits, sign, invalid;
++    int state, failed, pending, digits, sign;
+     int64_t magnitude;
+ } Target;
+ 
+@@ -138,7 +235,8 @@
+ static int
+ advance(Target *t, int edge, const char *raw, uint32_t allowed)
+ {
+-    if (!edge) return 0;
++    allowed &= wanted(&t->row);
++    if (!edge || !allowed) return 0;
+     Py_ssize_t n = (Py_ssize_t)strlen(raw);
+     int brace = memchr(raw, '}', n) != NULL;
+     while (edge) {
+@@ -182,8 +280,7 @@
+ commit_number(Target *t)
+ {
+     if (t->digits <= 0) {
+-        if (t->pending == t->row.p->guard) t->failed = 1;
+-        t->invalid = 1;
++        t->row.invalid |= BIT(t->pending);
+         t->row.seen |= BIT(t->pending);  /* Preserve first-match semantics. */
+     }
+     else put_integer(&t->row, t->pending, t->sign < 0 ? -t->magnitude : t->magnitude);
+@@ -202,12 +299,11 @@
+             t->skip = t->depth;
+             return;
+         }
+-        t->row.seen = 0;
+-        t->invalid = 0;
++        reset_row(&t->row);
+         t->state = 0;
+     }
+     else {
+-        if (t->row.p->withdraw && inactive(&t->row)) {
++        if (!wanted(&t->row)) {
+             t->skip = t->depth;
+             return;
+         }
+@@ -231,11 +327,11 @@
+                 begin_number(t, states[edge].slot);
+                 consume(obj, attrs[1], (Py_ssize_t)strlen(attrs[1]), 1);
+                 commit_number(t);
+-                if (t->failed || (t->row.p->withdraw && inactive(&t->row))) return;
++                if (t->failed || (!wanted(&t->row))) return;
+             }
+         }
+     }
+-    if (s->slot >= 0 && !(t->row.seen & BIT(s->slot))) begin_number(t, s->slot);
++    if (s->slot >= 0 && (wanted(&t->row) & ~t->row.seen & BIT(s->slot))) begin_number(t, s->slot);
+ }
+ 
+ static int
+@@ -246,8 +342,7 @@
+     else if (!t->failed && !t->skip && t->depth >= 2) {
+         if (t->pending >= 0) commit_number(t);
+         if (t->depth == 2) {
+-            if (!t->failed && ((t->invalid && !inactive(&t->row)) ||
+-                               !reduce_row(&t->row))) t->failed = 1;
++            if (!t->failed && !reduce_row(&t->row)) t->failed = 1;
+         }
+         else t->state = t->row.p->states[t->state].parent;
+     }
+@@ -326,7 +421,33 @@
+ 
+ #include "csv_rows.h"
+ 
++/* Diagnostic entry point. Reuse the native transfer function without
++   constructing a reader or committing any arithmetic. */
++static PyObject *
++inspect_decision(PyObject *module, PyObject *args)
++{
++    PyObject *capsule;
++    unsigned known, truth;
++    if (!PyArg_ParseTuple(args, "OII", &capsule, &known, &truth)) return NULL;
++    Program *p = PyCapsule_GetPointer(capsule, PROGRAM);
++    if (!p) return NULL;
++    if ((known & ~p->tests) || (truth & ~known)) {
++        PyErr_SetString(PyExc_ValueError, "expected only known predicate slots");
++        return NULL;
++    }
++    Row row = {.p = p};
++    reset_row(&row);
++    for (uint32_t m = known; m; m &= m-1) {
++        int i = __builtin_ctz(m);
++        put_integer(&row, i, !!(truth & BIT(i)));
++    }
++    decide(&row);
++    return Py_BuildValue("(IIII)", row.required, row.possible,
++                         row.waiting, row.enabled);
++}
++
+ static PyMethodDef methods[] = {
++    {"decide", inspect_decision, METH_VARARGS, NULL},
+     {"compile", compile_plan, METH_VARARGS, NULL},
+     {"target", new_target, METH_VARARGS, NULL},
+     {"csv", csv_rows, METH_VARARGS, NULL},
+--- a/csv_rows.h
++++ b/csv_rows.h
+@@ -67,7 +67,7 @@
+             i++;
+             continue;
+         }
+-        row.seen = 0;
++        reset_row(&row);
+         int defer = p->withdraw && recent;
+         uint32_t pending = 0;
+         int next = 0;
+@@ -98,13 +98,13 @@
+                         column[k] = col;  /* DictReader keeps the last duplicate */
+                 }
+             }
+-            else if (!(defer && inactive(&row))) {
++            else {
+                 int slot = -1;
+                 if (dense && col < count) slot = order[col];
+                 else if (!dense && next < count && col == column[order[next]])
+                     slot = order[next++];
+-                if (slot >= 0) {
+-                    if (defer && slot != p->guard && !(row.seen & BIT(p->guard))) {
++                if (slot >= 0 && (!defer || (wanted(&row) & BIT(slot)))) {
++                    if (defer && delay_slot(&row, slot)) {
+                         offsets[slot] = start;
+                         sizes[slot] = size;
+                         pending |= BIT(slot);
+@@ -138,8 +138,13 @@
+             header = 0;
+         }
+         else {
+-            recent = ((recent << 1) | inactive(&row)) & 0xffff;
+-            if (pending && !inactive(&row)) {
++            decide(&row);
++            /* A row can reject one consumer while still supplying another.
++               Adapt to unused operands, not just completely inactive rows. */
++            uint32_t unused = p->states[0].needs & ~p->tests & ~row.required;
++            recent = ((recent << 1) | !!unused) & 0xffff;
++            pending &= row.required;
++            if (pending) {
+                 while (pending) {
+                     int k = __builtin_ctz(pending);
+                     pending &= pending - 1;
+--- a/scanner.c
++++ b/scanner.c
+@@ -1165,7 +1165,7 @@
+ 
+     Row *demand = memo->demand;
+     if (demand && memo->depth == 1) {
+-        demand->seen = 0;
++        reset_row(demand);
+         memo->deferred = 0;
+     }
+     PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
+@@ -1287,7 +1287,7 @@
+                     State *edge = demand->p->states + transition;
+                     /* A later duplicate replaces the entire object, even
+                        when the new object lacks previously captured keys. */
+-                    demand->seen &= ~edge->needs;
++                    forget(demand, edge->needs);
+                     memo->deferred &= ~edge->needs;
+                     if (idx <= end_idx && PyUnicode_READ(kind, str, idx) == '{') {
+                         memo->cursor = transition;
+@@ -1298,9 +1298,9 @@
+                             slot = edge->slot;
+                             /* A duplicate guard can reactivate a row. Keep
+                                bounded integers as validated source spans. */
+-                            memo->capture = demand->p->withdraw && inactive(demand) ? CAP_DELAY : CAP_INTEGER;
++                            memo->capture = delay_slot(demand, slot) ? CAP_DELAY : CAP_INTEGER;
+                         }
+-                        else if (edge->slot == demand->p->guard &&
++                        else if ((demand->p->tests & BIT(edge->slot)) &&
+                                  (first == 't' || first == 'f')) {
+                             slot = edge->slot;
+                             memo->capture = CAP_BOOLEAN;
+@@ -1398,7 +1398,9 @@
+     *next_idx_ptr = idx + 1;
+ 
+     if (demand && memo->depth == 1 && !memo->failed) {
+-        if (!inactive(demand)) {
++        decide(demand);
++        memo->deferred &= demand->required;
++        if (memo->deferred) {
+             while (memo->deferred) {
+                 int k = __builtin_ctz(memo->deferred);
+                 memo->deferred &= memo->deferred - 1;

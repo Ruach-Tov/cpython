@@ -1,0 +1,214 @@
+--- a/parser.c
++++ b/parser.c
+@@ -3176,6 +3176,10 @@
+     int omit_end_names;
+     int direct_text;
+     const TextSink *text_sink;
++    PyObject *start_names;  /* NULL means resolve every opening name */
++#ifdef WEAVE_NAME_COUNTS
++    Py_ssize_t lookups, hits, matched, ignored;
++#endif
+     PyObject *attribute_names;  /* NULL means all, () means none */
+ 
+     PyObject *handle_comment;
+@@ -3393,7 +3397,7 @@
+    Its URI}local corresponds to ElementTree's {URI}local. Compare lengths
+    as well as bytes so embedded NULs in selectors cannot give false hits. */
+ static inline PyObject *
+-selected_attribute(PyObject *names, const char *raw)
++selected_name(PyObject *names, const char *raw)
+ {
+     Py_ssize_t n = (Py_ssize_t)strlen(raw);
+     int expanded = memchr(raw, '}', n) != NULL;
+@@ -3424,7 +3428,26 @@
+         return;
+ 
+     /* tag name */
+-    tag = makeuniversal(self, tag_in);
++    if (self->start_names) {
++        tag = selected_name(self->start_names, tag_in);
++#ifdef WEAVE_NAME_COUNTS
++        if (tag) self->matched++;
++        else self->ignored++;
++#endif
++        /* Keep the event even on misses. Depth and mixed content matter. */
++        if (!tag && !PyErr_Occurred())
++            tag = Py_NewRef(Py_None);
++    }
++    else {
++#ifdef WEAVE_NAME_COUNTS
++        Py_ssize_t before = PyDict_GET_SIZE(self->names);
++        self->lookups++;
++#endif
++        tag = makeuniversal(self, tag_in);
++#ifdef WEAVE_NAME_COUNTS
++        if (tag && before == PyDict_GET_SIZE(self->names)) self->hits++;
++#endif
++    }
+     if (!tag)
+         return; /* parser will look for errors */
+ 
+@@ -3439,7 +3462,7 @@
+         while (attrib_in[0] && attrib_in[1]) {
+             PyObject *key;
+             if (self->attribute_names) {
+-                key = selected_attribute(self->attribute_names, attrib_in[0]);
++                key = selected_name(self->attribute_names, attrib_in[0]);
+                 if (key == NULL && !PyErr_Occurred()) {
+                     attrib_in += 2;
+                     continue;
+@@ -3825,6 +3848,7 @@
+     XMLParserObject *self = (XMLParserObject *)type->tp_alloc(type, 0);
+     if (self) {
+         self->parser = NULL;
++        self->start_names = NULL;
+         self->attribute_names = NULL;
+         self->target = self->entity = self->names = NULL;
+         self->handle_start_ns = self->handle_end_ns = NULL;
+@@ -3876,7 +3900,11 @@
+                                      const char *encoding)
+ /*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
+ {
++    Py_CLEAR(self->start_names);
+     Py_CLEAR(self->attribute_names);
++#ifdef WEAVE_NAME_COUNTS
++    self->lookups = self->hits = self->matched = self->ignored = 0;
++#endif
+     self->text_sink = NULL;
+     self->omit_end_names = 0;
+     self->entity = PyDict_New();
+@@ -4023,6 +4051,7 @@
+     Py_VISIT(self->target);
+     Py_VISIT(self->entity);
+     Py_VISIT(self->names);
++    Py_VISIT(self->start_names);
+     Py_VISIT(self->attribute_names);
+ 
+     return 0;
+@@ -4060,6 +4089,7 @@
+     Py_CLEAR(self->target);
+     Py_CLEAR(self->entity);
+     Py_CLEAR(self->names);
++    Py_CLEAR(self->start_names);
+     Py_CLEAR(self->attribute_names);
+ 
+     return 0;
+@@ -4609,24 +4639,24 @@
+ }
+ 
+ static PyObject *
+-xmlparser_select_attributes(XMLParserObject *self, PyObject *names)
++set_names(XMLParserObject *self, PyObject *names, PyObject **slot)
+ {
+     if (!_check_xmlparser(self))
+         return NULL;
+     if (!PyTuple_CheckExact(names)) {
+-        PyErr_SetString(PyExc_TypeError, "expected a tuple of attribute names");
++        PyErr_SetString(PyExc_TypeError, "expected a tuple of XML names");
+         return NULL;
+     }
+     for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i++) {
+         PyObject *name = PyTuple_GET_ITEM(names, i);
+         if (!PyUnicode_CheckExact(name)) {
+-            PyErr_SetString(PyExc_TypeError, "expected exact str attribute names");
++            PyErr_SetString(PyExc_TypeError, "expected exact str XML names");
+             return NULL;
+         }
+         if (!PyUnicode_AsUTF8(name))
+             return NULL;
+     }
+-    Py_XSETREF(self->attribute_names, Py_NewRef(names));
++    Py_XSETREF(*slot, Py_NewRef(names));
+     Py_RETURN_NONE;
+ }
+ 
+@@ -4651,7 +4681,38 @@
+     Py_RETURN_NONE;
+ }
+ 
++static PyObject *
++xmlparser_select_attributes(XMLParserObject *self, PyObject *names)
++{
++    return set_names(self, names, &self->attribute_names);
++}
++
++static PyObject *
++xmlparser_select_start_names(XMLParserObject *self, PyObject *names)
++{
++    if (!self->text_sink || !self->target ||
++        !Py_IS_TYPE(self->target, self->text_sink->type)) {
++        PyErr_SetString(PyExc_TypeError, "expected a registered Weave target");
++        return NULL;
++    }
++    return set_names(self, names, &self->start_names);
++}
++
++#ifdef WEAVE_NAME_COUNTS
++static PyObject *
++xmlparser_name_counts(XMLParserObject *self, PyObject *ignored)
++{
++    return Py_BuildValue("(nnnn)", self->lookups, self->hits,
++                         self->matched, self->ignored);
++}
++#endif
++
+ static PyMethodDef xmlparser_methods[] = {
++#ifdef WEAVE_NAME_COUNTS
++    {"_name_counts", (PyCFunction)xmlparser_name_counts, METH_NOARGS, NULL},
++#endif
++    {"_select_start_names", (PyCFunction)xmlparser_select_start_names, METH_O,
++     "Reuse requested names and pass None for other opening names."},
+     {"_select_text", _PyCFunction_CAST(xmlparser_select_text), METH_FASTCALL,
+      "Skip unwanted text and optionally deliver selected UTF-8 spans."},
+     {"_select_attributes", (PyCFunction)xmlparser_select_attributes, METH_O,
+--- a/formats.c
++++ b/formats.c
+@@ -133,7 +133,7 @@
+ static PyObject *
+ start(Target *t, PyObject *const *args, Py_ssize_t nargs)
+ {
+-    if (nargs != 2 || !PyUnicode_Check(args[0]) || !PyDict_Check(args[1])) {
++    if (nargs != 2 || (args[0] != Py_None && !PyUnicode_Check(args[0])) || !PyDict_Check(args[1])) {
+         PyErr_SetString(PyExc_TypeError, "expected a tag and attribute dictionary");
+         return NULL;
+     }
+@@ -141,7 +141,7 @@
+     t->depth++;
+     if (t->failed) Py_RETURN_NONE;
+     if (t->depth == 2) {
+-        t->active = PyUnicode_Equal(tag, t->record);
++        t->active = tag != Py_None && PyUnicode_Equal(tag, t->record);
+         t->seen = 0;
+         if (t->active && !t->children) {
+             for (int k = 0; k < 2; k++) {
+@@ -162,7 +162,7 @@
+         t->digits = t->sign = 0;
+         t->magnitude = 0;
+         for (int k = 0; k < 2; k++) {
+-            if (!(t->seen & (1 << k)) && PyUnicode_Equal(tag, t->key[k]))
++            if (tag != Py_None && !(t->seen & (1 << k)) && PyUnicode_Equal(tag, t->key[k]))
+                 t->pending |= 1 << k;
+         }
+     }
+--- a/weave.py
++++ b/weave.py
+@@ -84,6 +84,7 @@
+ 
+     elif source in ('xml_attributes', 'xml_children'):
+         children = source == 'xml_children'
++        start_names = (record, left, right) if children else (record,)
+ 
+         def read(row, key):
+             if children:
+@@ -105,6 +106,11 @@
+                     pass
+             if hasattr(parser, '_select_text') and hasattr(native, '_TEXT_V1'):
+                 parser._select_text(native._TEXT_V1, True)
++                if hasattr(parser, '_select_start_names'):
++                    try:
++                        parser._select_start_names(start_names)
++                    except UnicodeEncodeError:
++                        pass  # Keep ordinary name resolution for surrogate selectors.
+             value = ET.fromstring(text, parser=parser)
+             if value is not NotImplemented:
+                 return value

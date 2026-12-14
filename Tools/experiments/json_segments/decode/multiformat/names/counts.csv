@@ -1,0 +1,13 @@
+shape,mode,lookups,cache_hits,matched,ignored
+attributes_2,prior,2049,2047,0,0
+attributes_2,direct,0,0,2048,1
+children_2,prior,6145,6141,0,0
+children_2,direct,0,0,6144,1
+attributes_40,prior,257,255,0,0
+attributes_40,direct,0,0,256,1
+children_40,prior,10497,10455,0,0
+children_40,direct,0,0,768,9729
+unique,prior,10497,765,0,0
+unique,direct,0,0,768,9729
+short,prior,10497,10492,0,0
+short,direct,0,0,768,9729

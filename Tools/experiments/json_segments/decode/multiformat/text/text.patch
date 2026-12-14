@@ -1,0 +1,203 @@
+--- a/parser.c
++++ b/parser.c
+@@ -26,6 +26,7 @@
+ #include <stddef.h>               // offsetof()
+ #include "expat.h"
+ #include "pyexpat.h"
++#include "text_sink.h"
+ 
+ /* -------------------------------------------------------------------- */
+ /* configuration */
+@@ -3173,6 +3174,8 @@
+     PyObject *handle_data;
+     PyObject *handle_end;
+     int omit_end_names;
++    int direct_text;
++    const TextSink *text_sink;
+     PyObject *attribute_names;  /* NULL means all, () means none */
+ 
+     PyObject *handle_comment;
+@@ -3519,6 +3522,13 @@
+     if (PyErr_Occurred())
+         return;
+ 
++    /* Expat has already validated the XML and decoded its source encoding.
++       The target knows whether the current element needs this text. */
++    if (self->text_sink && self->target &&
++        Py_IS_TYPE(self->target, self->text_sink->type) &&
++        self->text_sink->consume(self->target, data_in, data_len, self->direct_text))
++        return;
++
+     data = PyUnicode_DecodeUTF8(data_in, data_len, "strict");
+     if (!data)
+         return; /* parser will look for errors */
+@@ -3867,6 +3877,7 @@
+ /*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
+ {
+     Py_CLEAR(self->attribute_names);
++    self->text_sink = NULL;
+     self->omit_end_names = 0;
+     self->entity = PyDict_New();
+     if (!self->entity)
+@@ -4619,7 +4630,30 @@
+     Py_RETURN_NONE;
+ }
+ 
++static PyObject *
++xmlparser_select_text(XMLParserObject *self, PyObject *const *args, Py_ssize_t nargs)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    if (nargs != 2 || !PyBool_Check(args[1])) {
++        PyErr_SetString(PyExc_TypeError, "expected a text sink capsule and boolean mode");
++        return NULL;
++    }
++    const TextSink *sink = PyCapsule_GetPointer(args[0], TEXT_SINK_NAME);
++    if (!sink)
++        return NULL;
++    if (!self->target || !Py_IS_TYPE(self->target, sink->type)) {
++        PyErr_SetString(PyExc_TypeError, "incompatible XML text target");
++        return NULL;
++    }
++    self->direct_text = args[1] == Py_True;
++    self->text_sink = sink;
++    Py_RETURN_NONE;
++}
++
+ static PyMethodDef xmlparser_methods[] = {
++    {"_select_text", _PyCFunction_CAST(xmlparser_select_text), METH_FASTCALL,
++     "Skip unwanted text and optionally deliver selected UTF-8 spans."},
+     {"_select_attributes", (PyCFunction)xmlparser_select_attributes, METH_O,
+      "Only realize the listed attributes on this parser's start events."},
+     {"_omit_end_names", (PyCFunction)xmlparser_omit_end_names, METH_NOARGS,
+--- a/formats.c
++++ b/formats.c
+@@ -1,6 +1,7 @@
+ #define PY_SSIZE_T_CLEAN
+ #include <Python.h>
+ #include "binding.h"
++#include "text_sink.h"
+ 
+ /* Only recognize short plain decimal integers here. Python int() handles
+    whitespace, underscores, Unicode digits, digit limits and large operands. */
+@@ -114,6 +115,8 @@
+     Py_ssize_t depth;
+     int children, active, seen, pending, failed;
+     char buf[20];
++    int digits, sign;
++    int64_t magnitude;
+     Py_ssize_t used;
+     int64_t value[2], total;
+ } Target;
+@@ -156,6 +159,8 @@
+     }
+     else if (t->active && t->children && t->depth == 3) {
+         t->used = 0;
++        t->digits = t->sign = 0;
++        t->magnitude = 0;
+         for (int k = 0; k < 2; k++) {
+             if (!(t->seen & (1 << k)) && PyUnicode_Equal(tag, t->key[k]))
+                 t->pending |= 1 << k;
+@@ -165,6 +170,33 @@
+     Py_RETURN_NONE;
+ }
+ 
++/* A character reference, CDATA boundary or feed boundary may split a
++   number anywhere. Bound the magnitude to 18 digits as in decimal().
++   Unsupported spellings signal restart only after full XML validation. */
++static int
++consume_text(PyObject *obj, const char *s, Py_ssize_t n, int direct)
++{
++    Target *t = (Target *)obj;
++    if (!t->pending || t->failed)
++        return 1;
++    if (!direct || t->used)
++        return 0;
++    for (Py_ssize_t i = 0; i < n; i++) {
++        if (!t->sign && !t->digits && (s[i] == '-' || s[i] == '+')) {
++            t->sign = s[i] == '-' ? -1 : 1;
++            continue;
++        }
++        unsigned d = (unsigned)(s[i] - '0');
++        if (d > 9 || t->digits == 18) {
++            t->failed = 1;
++            break;
++        }
++        t->digits++;
++        t->magnitude = t->magnitude * 10 + d;
++    }
++    return 1;
++}
++
+ static PyObject *
+ data(Target *t, PyObject *text)
+ {
+@@ -175,8 +207,15 @@
+         }
+         else {
+             Py_ssize_t n = PyUnicode_GET_LENGTH(text);
+-            memcpy(t->buf+t->used, PyUnicode_1BYTE_DATA(text), n);
+-            t->used += n;
++            /* Entity-map delivery and mid-field mode switches may
++               interleave ordinary strings with native spans. */
++            if (t->digits || t->sign) {
++                consume_text((PyObject *)t, (const char *)PyUnicode_1BYTE_DATA(text), n, 1);
++            }
++            else {
++                memcpy(t->buf+t->used, PyUnicode_1BYTE_DATA(text), n);
++                t->used += n;
++            }
+         }
+     }
+     Py_RETURN_NONE;
+@@ -191,8 +230,11 @@
+     }
+     if (t->depth == 3 && t->pending && !t->failed) {
+         int64_t v;
+-        if (!decimal(t->buf, t->used, &v)) t->failed = 1;
+-        else {
++        if (t->digits)
++            v = t->sign < 0 ? -t->magnitude : t->magnitude;
++        else if (!decimal(t->buf, t->used, &v))
++            t->failed = 1;
++        if (!t->failed) {
+             if (t->pending & 1) t->value[0] = v;
+             if (t->pending & 2) t->value[1] = v;
+             t->seen |= t->pending;
+@@ -271,5 +313,15 @@
+ PyInit__weave_formats(void)
+ {
+     if (PyType_Ready(&TargetType) < 0) return NULL;
+-    return PyModule_Create(&module);
++    static const TextSink sink = {&TargetType, consume_text};
++    PyObject *mod = PyModule_Create(&module);
++    if (!mod) return NULL;
++    PyObject *api = PyCapsule_New((void *)&sink, TEXT_SINK_NAME, NULL);
++    if (!api || PyModule_AddObjectRef(mod, "_TEXT_V1", api) < 0) {
++        Py_XDECREF(api);
++        Py_DECREF(mod);
++        return NULL;
++    }
++    Py_DECREF(api);
++    return mod;
+ }
+--- a/weave.py
++++ b/weave.py
+@@ -87,7 +87,7 @@
+ 
+         def read(row, key):
+             if children:
+-                return int(next((c.text for c in row if c.tag == key), None))
++                return int(next((c.text or "" for c in row if c.tag == key), None))
+             return int(row.attrib[key])
+ 
+         def run(text):
+@@ -103,6 +103,8 @@
+                 except UnicodeEncodeError:
+                     # Preserve normal lookup behavior for surrogate selectors.
+                     pass
++            if hasattr(parser, '_select_text') and hasattr(native, '_TEXT_V1'):
++                parser._select_text(native._TEXT_V1, True)
+             value = ET.fromstring(text, parser=parser)
+             if value is not NotImplemented:
+                 return value

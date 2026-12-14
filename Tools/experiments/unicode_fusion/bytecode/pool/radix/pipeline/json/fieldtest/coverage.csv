@@ -1,0 +1,17 @@
+group,case,dumps,iter,guard_pass,build,math,fallback,constructors,hash
+regression,python_json_logger,1,1,0,0,0,0,0,4ceab8400f275686e733008b77cb706086fe8ed669e55dbecd08fe85ae6b1f3c
+regression,anytree,1,1,1,0,0,0,0,8dcc10418dfe93e2a7b0a7b7f32c979b06910a9931672fd7039cb389457bb8ac
+regression,starlette,1,1,0,0,0,0,1,def916515212c475b94a04d71a31ee44448b845088b1d05121029994d74b1b5d
+regression,click,0,0,0,0,0,0,0,68178bb52d1647cfcb70c7d3825f73fd591a39e8575dde23ca4ee3ad0e29ec36
+regression,markdown,0,0,0,0,0,0,0,ea4dfb78ee8150b830a1f8142af25c9dd723ee0c5759f2c95cc42dab6e261813
+regression,sqlparse,0,0,0,0,0,0,0,4fab0f2ebc2fd69c122064fac7cefe3537f033f79dd9780dff50aef11846e0ca
+regression,pycodestyle,0,0,0,0,0,0,0,c0f0bfbe94ff3fad30032f1ef9f575d7ad489351a917e134fbdab16c2059e775
+regression,tomli_w,0,0,0,63,0,0,0,7b77cfa4fcfa8bfb63e540b9ad68861cc6e5c6c51f22d79779322d5671b37408
+regression,packaging,0,0,0,1,0,0,0,d8956a990e21d636dea786ec4e0a59c6219238ac3dd5fd7243151f13b4683e5e
+holdout,geojson,1,1,0,0,0,0,1,ea60fda7b07f515e2ae3eb97b689fd2e0a74119dcf1b2a7d3e6e12f34db22f99
+holdout,jc,0,0,0,0,0,0,0,59bf9365242a8ab7c0f59477acaa1724844d98eb44c56b2f07d14fdd975fb781
+holdout,pyflakes,0,0,0,0,0,0,0,ccbb5450f6d178bd98d6ace5e802ccf0036fea0b39b94f190b403002b85b0522
+holdout,jsonpatch,89,67,67,0,0,66,66,4211aca144c11b9ace7470306eb863e49bfabaf2d6deaf1f932344f4c1641ebb
+holdout,humanize,0,0,0,0,0,0,0,62c4d319e3a79012fb6630fe592f99d5426d9d293a87cd6aec1118527981d38f
+holdout,xmltodict,0,0,0,0,0,0,0,87abd5c56c1d5d495a4201fb2f6e0f8400853656dfcf351777eed85d3784d754
+holdout,jwt,2,2,0,0,0,0,2,5bdc0a480bc64c2d3c5a85df6393d24c02ff2f01ce707b757bf08eae382f5e07

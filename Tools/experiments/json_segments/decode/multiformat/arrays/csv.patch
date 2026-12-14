@@ -1,0 +1,120 @@
+--- a/csv_matrix.h
++++ b/csv_matrix.h
+@@ -1,7 +1,7 @@
+ /* Only recognize short plain decimal integers here. Python int() handles
+    whitespace, underscores, Unicode digits, digit limits and large operands. */
+ static int
+-decimal(const char *s, Py_ssize_t n, int64_t *out)
++matrix_integer(const char *s, Py_ssize_t n, int64_t *out)
+ {
+     int negative = n && *s == '-';
+     if (negative || (n && *s == '+')) { s++; n--; }
+@@ -19,7 +19,7 @@
+ /* Bind physical headers once per document. Sort demanded columns so
+    unused cells need only a single column comparison. */
+ static PyObject *
+-csv_output(PyObject *self, PyObject *args)
++csv_matrix(PyObject *self, PyObject *args)
+ {
+     PyObject *text, *owner, *headers, *spec;
+     Py_ssize_t limit;
+@@ -58,9 +58,9 @@
+         PyErr_Clear();
+         Py_RETURN_NOTIMPLEMENTED;
+     }
+-    Output out = {0};
+-    if (open_output(&out, spec, p, text) < 0) return NULL;
+-    out.csv = s;
++    Matrix out = {0};
++    if (open_matrix(&out, spec, p, text) < 0) return NULL;
++    out.data = s;
+     Py_ssize_t textcol[DEMAND_SLOTS], lens[DEMAND_SLOTS];
+     const char *names[DEMAND_SLOTS];
+     for (int k = 0; k < out.count; k++) {
+@@ -70,6 +70,7 @@
+     }
+     /* Dense leading columns have a direct column-to-slot mapping. */
+     int dense = 0;
++    int sequence[DEMAND_SLOTS];
+     /* Local to this document. After 16 accepted rows stop saving spans
+        until the next rejection. Always check the predicate at commit. */
+     unsigned recent = 1;
+@@ -83,10 +84,10 @@
+             continue;
+         }
+         reset_row(&row);
+-        reset_spans(&out);
++        reset_matrix(&out);
+         int defer = p->withdraw && recent;
+         uint32_t pending = 0;
+-        int next = 0;
++        int next = 0, feature = 0;
+         Py_ssize_t col = 0;
+         for (;;) {
+             int quoted = i < n && s[i] == '"';
+@@ -118,8 +119,10 @@
+                 }
+             }
+             else {
+-                for (int k = 0; k < out.count; k++)
+-                    if (textcol[k] == col) out.spans[k] = (Span){start, size, doubled};
++                while (feature < out.count && textcol[sequence[feature]] == col) {
++                    int k = sequence[feature++];
++                    out.spans[k] = (NumericSpan){start, size, doubled};
++                }
+                 int slot = -1;
+                 if (dense && col < count) slot = order[col];
+                 else if (!dense && next < count && col == column[order[next]])
+@@ -135,7 +138,7 @@
+                         int64_t v;
+                         /* A failed conversion leaves the slot absent.
+                            Only an accepted row needs to replay it. */
+-                        if (decimal(s+start, size, &v)) put_integer(&row, slot, v);
++                        if (matrix_integer(s+start, size, &v)) put_integer(&row, slot, v);
+                     }
+                 }
+             }
+@@ -153,6 +156,16 @@
+                 }
+                 order[j] = k;
+             }
++            /* Visit feature slots in physical order. Emit in logical order. */
++            for (int k = 0; k < out.count; k++) {
++                if (textcol[k] < 0) goto replay;
++                int j = k;
++                while (j && textcol[sequence[j-1]] > textcol[k]) {
++                    sequence[j] = sequence[j-1];
++                    j--;
++                }
++                sequence[j] = k;
++            }
+             dense = count > 0;
+             for (int k = 0; k < count; k++)
+                 if (column[order[k]] != k) dense = 0;
+@@ -170,21 +183,21 @@
+                     int k = __builtin_ctz(pending);
+                     pending &= pending - 1;
+                     int64_t v;
+-                    if (!decimal(s+offsets[k], sizes[k], &v)) goto replay;
++                    if (!matrix_integer(s+offsets[k], sizes[k], &v)) goto replay;
+                     COUNT(&row, resumed);
+                     put_integer(&row, k, v);
+                 }
+             }
+-            int rc = emit_row(&out, &row);
++            int rc = emit_matrix(&out, &row);
+             if (rc < 0) goto error;
+             if (!rc) goto replay;
+         }
+     }
+-    return finish_output(&out);
++    return finish_matrix(&out);
+ replay:
+-    json_writer_discard(&out.writer);
++    Py_DECREF(out.buffer);
+     Py_RETURN_NOTIMPLEMENTED;
+ error:
+-    json_writer_discard(&out.writer);
++    Py_DECREF(out.buffer);
+     return NULL;
+ }

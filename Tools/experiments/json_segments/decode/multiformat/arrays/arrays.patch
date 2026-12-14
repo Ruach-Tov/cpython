@@ -1,0 +1,132 @@
+--- a/scanner.c
++++ b/scanner.c
+@@ -281,6 +281,8 @@
+ #include "keys.h"
+ #include "binding.h"
+ #include "machine.h"
++#include "matrix.h"
++#include "csv_matrix.h"
+ 
+ enum CaptureMode {
+     CAP_NONE, CAP_INTEGER, CAP_DELAY, CAP_BOOLEAN, CAP_SPAN
+@@ -301,6 +303,7 @@
+ } SumProducts;
+ 
+ typedef struct {
++    Matrix *matrix;
+     struct Output *out;
+     JSONWriter *writer;
+     PyObject *render;
+@@ -1218,6 +1221,7 @@
+     if (demand && memo->depth == 1) {
+         reset_row(demand);
+         memo->token = -1;
++        if (memo->matrix) reset_matrix(memo->matrix);
+         if (memo->out) reset_spans(memo->out);
+         memo->deferred = 0;
+     }
+@@ -1362,6 +1366,27 @@
+                 }
+             }
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
++            if (val && memo->matrix && memo->depth == 1) {
++                Matrix *m = memo->matrix;
++                for (int j = 0; j < m->count; j++) {
++                    if (!PyUnicode_Equal(key, PyTuple_GET_ITEM(m->keys, j))) continue;
++                    const char *raw = m->data + idx;
++                    Py_ssize_t n = next_idx - idx;
++                    NumericSpan span = {.start = -1};
++                    if (*raw == '"') span = (NumericSpan){idx+1, n-2, 0};
++                    else if (*raw == 'n') span = (NumericSpan){idx, 0, 0};
++                    else if (*raw == '-' || (*raw >= '0' && *raw <= '9')) {
++                        /* json.loads("-0") produces integer zero. Large
++                           integers may raise when converted to float. */
++                        if (n == 2 && *raw == '-' && raw[1] == '0')
++                            span = (NumericSpan){idx+1, 1, 0};
++                        else if (n <= 19 || memchr(raw, '.', n) ||
++                                 memchr(raw, 'e', n) || memchr(raw, 'E', n))
++                            span = (NumericSpan){idx, n, 0};
++                    }
++                    m->spans[j] = span;
++                }
++            }
+             if (val && memo->out && memo->depth == 1) {
+                 Output *o = memo->out;
+                 for (int j = 0; j < o->count; j++) {
+@@ -1481,8 +1506,9 @@
+             }
+         }
+         if (memo->writer) demand->totals[0] = 0;
+-        if (memo->out) {
+-            int rc = emit_row(memo->out, demand);
++        if (memo->out || memo->matrix) {
++            int rc = memo->matrix ? emit_matrix(memo->matrix, demand)
++                                  : emit_row(memo->out, demand);
+             if (rc < 0) goto bail;
+             if (!rc) memo->failed = 1;
+         }
+@@ -2059,17 +2085,31 @@
+         memo.discard = 1;
+     }
+     Output output = {0};
++    Matrix matrix = {0};
+     if (spec) {
+         if (render || !program || !s->strict) {
+             Py_DECREF(memo.keys.dict);
+             PyErr_SetString(PyExc_ValueError, "output requires a strict demand scanner");
+             return NULL;
+         }
+-        if (open_output(&output, spec, row.p, pystr) < 0) {
++        if (PyTuple_CheckExact(spec) && PyTuple_GET_SIZE(spec) == 4) {
++            if (!PyUnicode_IS_ASCII(pystr)) {
++                Py_DECREF(memo.keys.dict);
++                PyErr_SetNone(PyExc_NotImplementedError);
++                return NULL;
++            }
++            if (open_matrix(&matrix, spec, row.p, pystr) < 0) {
++                Py_DECREF(memo.keys.dict);
++                return NULL;
++            }
++            matrix.data = (const char *)PyUnicode_DATA(pystr);
++            memo.matrix = &matrix;
++        }
++        else if (open_output(&output, spec, row.p, pystr) < 0) {
+             Py_DECREF(memo.keys.dict);
+             return NULL;
+         }
+-        memo.out = &output;
++        else memo.out = &output;
+     }
+     JSONWriter writer = {.ascii_only = 1};
+     if (render) {
+@@ -2096,11 +2136,20 @@
+     PyMem_Free(memo.keys.table);
+     Py_DECREF(memo.keys.dict);
+     if (rval == NULL) {
+-        if (spec) json_writer_discard(&output.writer);
++        if (memo.matrix) Py_DECREF(matrix.buffer);
++        else if (spec) json_writer_discard(&output.writer);
+         if (render) json_writer_discard(&writer);
+         return NULL;
+     }
+-    if (spec) {
++    if (memo.matrix) {
++        Py_DECREF(rval);
++        if (memo.failed) {
++            Py_DECREF(matrix.buffer);
++            rval = Py_NewRef(Py_NotImplemented);
++        }
++        else if (!(rval = finish_matrix(&matrix))) return NULL;
++    }
++    else if (spec) {
+         Py_DECREF(rval);
+         if (memo.failed) {
+             json_writer_discard(&output.writer);
+@@ -3027,6 +3076,7 @@
+ };
+ 
+ static PyMethodDef speedups_methods[] = {
++    {"_csv_matrix", csv_matrix, METH_VARARGS, NULL},
+     {"_csv_output", csv_output, METH_VARARGS, NULL},
+     PY_ENCODE_BASESTRING_ASCII_METHODDEF
+     PY_ENCODE_BASESTRING_METHODDEF

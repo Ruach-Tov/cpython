@@ -45,7 +45,7 @@ for b in arms:
     d = b.destination
     docs = documents([dict(quantity=1,price=3),dict(quantity=2**62,price=7)])
     data = docs[b.source]
-    assert b.native(data) is NotImplemented
+    assert b.native(data) == ordinary(b.source,d,data)
     assert b(data) == ordinary(b.source,d,data)
     if b.source == 'json':
         assert b('[{"price":1,"quantity":4,"price":3}]') == render(d,[12])

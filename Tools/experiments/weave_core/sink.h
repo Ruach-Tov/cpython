@@ -80,7 +80,7 @@ records(PyObject *module, PyObject *args)
         if (PyByteArray_Resize(sink.matrix.buffer, n * stride) < 0)
             goto decline;
     }
-    Row row = {.p=p};
+    Row row OWN_ROW = {.p=p};
     Py_ssize_t slots[DEMAND_SLOTS] = {0};
     for (Py_ssize_t i = 0; i < PySequence_Fast_GET_SIZE(rows); i++) {
         PyObject *item = PySequence_Fast_GET_ITEM(rows, i);

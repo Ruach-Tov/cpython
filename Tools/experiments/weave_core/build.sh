@@ -7,6 +7,8 @@ mkdir -p "$dest"
 patch -s -d "$dest" -p1 <"$m/arrays/csv.patch"
 patch -s -d "$dest" -p1 <"$m/arrays/arrays.patch"
 python3 stage.py "$dest/unified.c" "$dest/core.c"
+cp "$m/output/output.h" "$m/arrays/matrix.h" "$dest/"
+patch -s -d "$dest" -p1 <continuation.patch
 flags=(-O2 -Wall -Werror -fPIC -shared -I. -I"$m" -I"$m/events" -I"$m/text"
        -I"$tree" -I"$tree/Include" -I"$tree/Include/internal" -I"$tree/Modules")
 cc "${flags[@]}" -I"$m/output" -I"$m/arrays" -DKEY_MODE=5 \

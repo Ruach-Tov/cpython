@@ -2,3 +2,4 @@
 /clean/
 /sanitized/
 *.log
+/audit/

@@ -1,4 +1,7 @@
-# Weave Core v1
+# Weave Core
+
+[Arithmetic continuations](PROGRESS.md) preserve completed rows, live operands
+and output buffers when signed 64-bit arithmetic overflows.
 
 Compile an integer expression once. Bind the same native program to a
 producer and destination independently. [The example](example.py) runs
@@ -31,7 +34,7 @@ Program  01 00 01 01 04 00 05 00
   06  SUM into a fresh accumulator per row
 Producer  XML row elements, direct child text
 Destination  CSV with header 'total'
-Guard  checked signed 64-bit arithmetic
+Arithmetic  signed 64-bit with exact integer continuation
 On decline  discard private output and replay in Python
 ```
 
@@ -65,7 +68,8 @@ interpreter. No automatic source inference is involved.
 * One expression over flat field names, integer zero, addition,
   subtraction and multiplication. Choose an output label with
   `weave.compile(expr, label='total')`. The native path uses checked
-  signed 64-bit arithmetic. Inputs should represent integers.
+  signed 64-bit arithmetic with exact integer promotion. Inputs outside
+  the signed 64-bit range can still require Python replay.
 * Sources are `dict` (a list or tuple of mappings), `json` (an array of
   objects), `csv` (Excel dialect with a header), or `xml` (direct row
   children of the root, with fields as direct child elements). Serialized
@@ -84,7 +88,7 @@ interpreter. No automatic source inference is involved.
   inputs and may redo completed work. No arbitrary callbacks during
   speculative dictionary traversal or free-threaded execution are supported.
 
-## Measurements
+## Original v1 measurements
 
 Both workers used the same stock GIL CPython 3.16 development executable
 at 061e71b on Linux x86-64. Only the candidate loaded the extensions.

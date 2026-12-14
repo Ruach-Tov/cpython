@@ -158,6 +158,6 @@ def explain(binding):
             'array': 'contiguous native float64 memoryview',
         }[binding.destination]
         lines.extend(['Producer  ' + source, 'Destination  ' + target,
-                      'Guard  checked signed 64-bit arithmetic',
+                      'Arithmetic  signed 64-bit with exact integer continuation',
                       'On decline  discard private output and replay in Python'])
     return '\n'.join(lines)

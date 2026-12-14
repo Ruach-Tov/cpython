@@ -1,0 +1,6 @@
+case,calls,hits,dict_calls,bindings,constructors
+EMPTY,2000,2000,0,0,0
+SIMPLE,1000,1000,0,0,0
+NESTED,1000,1000,0,0,0
+HUGE,1,1,0,0,0
+unsupported,100,100,100,100,100

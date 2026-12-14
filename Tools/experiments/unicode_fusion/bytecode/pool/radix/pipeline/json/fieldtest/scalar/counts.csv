@@ -1,0 +1,14 @@
+case,hits,atoms,dict_calls,bindings,constructors
+jsonpatch,67,66,0,0,0
+integer,1,1,0,0,0
+float,1,1,0,0,0
+boolean,1,1,0,0,0
+null,1,1,0,0,0
+big,1,1,0,0,0
+empty,1,0,0,0,0
+simple,1,0,0,0,0
+starlette,0,0,0,0,1
+anytree,1,0,0,0,0
+mistune,0,0,0,0,0
+prettytable,0,0,0,0,0
+jsonpickle,1,0,0,0,0

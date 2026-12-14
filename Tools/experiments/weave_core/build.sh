@@ -1,0 +1,16 @@
+set -eu
+m=../json_segments/decode/multiformat
+tree=$(dirname "$W")
+dest=${DEST:-clean}
+mkdir -p "$dest"
+. ./prepare.sh
+patch -s -d "$dest" -p1 <"$m/arrays/csv.patch"
+patch -s -d "$dest" -p1 <"$m/arrays/arrays.patch"
+python3 stage.py "$dest/unified.c" "$dest/core.c"
+flags=(-O2 -Wall -Werror -fPIC -shared -I. -I"$m" -I"$m/events" -I"$m/text"
+       -I"$tree" -I"$tree/Include" -I"$tree/Include/internal" -I"$tree/Modules")
+cc "${flags[@]}" -I"$m/output" -I"$m/arrays" -DKEY_MODE=5 \
+    ${EXTRA_FLAGS:-} "$dest/core.c" -o "$dest/_unified.so"
+ln -sf _unified.so "$dest/_json.so"
+cc "${flags[@]}" -I"$tree/Modules/expat" ${EXTRA_FLAGS:-} "$dest/parser.c" -o "$dest/_elementtree.so"
+cp "$m/output/transduce.py" "$m/arrays/arrays.py" "$dest/"

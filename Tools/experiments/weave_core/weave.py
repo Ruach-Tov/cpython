@@ -1,0 +1,163 @@
+"""One integer expression, four producers and four destinations."""
+from array import array
+import csv
+from dataclasses import dataclass
+import io
+import json
+from xml.etree import ElementTree as ET
+
+import _unified
+from arrays import Matrix, INTEGER_RESULT
+from transduce import project
+from unified import _EXCEL
+
+SOURCES = ('dict', 'json', 'csv', 'xml')
+DESTINATIONS = ('sum', 'json', 'csv', 'array')
+
+
+@dataclass(frozen=True)
+class Binding:
+    projection: object
+    source: str
+    destination: str
+    reader: object
+
+    @property
+    def program(self):
+        return self.projection.plan.program
+
+    def native(self, data):
+        if self.source != 'dict' and type(data) is not str:
+            raise TypeError('expected a complete str document')
+        if self.source == 'dict' and type(data) not in (list, tuple):
+            raise TypeError('expected a list or tuple of mappings')
+        try:
+            result = self.reader(data)
+        except (UnicodeEncodeError, RecursionError):
+            return NotImplemented
+        if result is NotImplemented:
+            return result
+        if self.destination == 'sum':
+            return result[0]
+        if self.destination == 'array':
+            return memoryview(result).cast('d')
+        return result
+
+    def __call__(self, data):
+        result = self.native(data)
+        return self.replay(data) if result is NotImplemented else result
+
+    def replay(self, data):
+        """Reference interpreter for the same logical instructions."""
+        if self.source == 'json':
+            rows = json.loads(data)
+        elif self.source == 'csv':
+            rows = csv.DictReader(io.StringIO(data, newline=''), dialect=_EXCEL)
+        elif self.source == 'xml':
+            rows = ET.fromstring(data).findall('row')
+        else:
+            rows = data
+        p = self.projection.plan
+        name, = self.projection.names
+
+        def values():
+            for row in rows:
+                def read(obj, path):
+                    key, = path
+                    if self.source == 'xml':
+                        child = obj.find(key)
+                        return int(None if child is None else child.text or '')
+                    return int(obj[key])
+                yield p.evaluate((row,), read)[0]
+
+        if self.destination == 'sum':
+            return sum(values())
+        if self.destination == 'array':
+            return memoryview(array('d', values()))
+        if self.destination == 'json':
+            return json.dumps([{name: x} for x in values()])
+        out = io.StringIO(newline='')
+        writer = csv.writer(out, dialect=_EXCEL)
+        writer.writerow([name])
+        writer.writerows((v,) for v in values())
+        return out.getvalue()
+
+
+@dataclass(frozen=True)
+class Core:
+    projection: object
+
+    @property
+    def program(self):
+        return self.projection.plan.program
+
+    def bind(self, source, destination):
+        if source not in SOURCES or destination not in DESTINATIONS:
+            raise ValueError('unknown producer or destination')
+        p = self.projection
+        plan = p.plan
+        if source in ('json', 'csv'):
+            if destination == 'sum':
+                reader = getattr(plan, source)().native
+            elif destination == 'array':
+                reader = Matrix(p, source).native
+            else:
+                reader = p.bind(source, destination).native
+        else:
+            if destination == 'sum':
+                spec = None
+            elif destination == 'array':
+                spec = (), bytes((INTEGER_RESULT, 0)), 8, 0
+            else:
+                spec = p.output(destination)
+            if source == 'dict':
+                def reader(rows):
+                    return _unified.records(plan.program, rows, spec)
+            else:
+                def reader(doc):
+                    target = _unified.target(plan.program, 'row', 0, spec)
+                    parser = ET.XMLParser(target=target)
+                    parser._select_text(_unified.TEXT, True)
+                    parser._select_events(_unified.EVENTS)
+                    return ET.fromstring(doc, parser=parser)
+        return Binding(p, source, destination, reader)
+
+
+def compile(expression, *, label='total'):
+    projection = project((label, 'int', expression))
+    if not projection.plan.paths:
+        raise ValueError('expected at least one input field')
+    return Core(projection)
+
+
+def explain(binding):
+    """Disassemble actual compiled words without reading user data."""
+    p = binding.projection.plan
+    fields = [key for key, in p.paths]
+    lines = ['Required fields  ' + ', '.join(fields),
+             'Program  ' + p.code.hex(' ')]
+    for i in range(0, len(p.code), 2):
+        op, arg = p.code[i:i+2]
+        name = ('', 'LOAD', 'ADD', 'SUB', 'MUL', 'SUM', 'ZERO')[op]
+        if op == 1:
+            name += ' ' + fields[arg]
+        if op == 5 and isinstance(binding, Binding) and binding.destination != 'sum':
+            name += ' into a fresh accumulator per row'
+        lines.append(f'  {i:02}  {name}')
+    if isinstance(binding, Binding):
+        source = {
+            'dict': 'exact dictionaries with Unicode keys and integer values',
+            'json': 'JSON array, selected numeric fields',
+            'csv': 'Excel CSV, columns resolved from the header',
+            'xml': 'XML row elements, direct child text',
+        }[binding.source]
+        target = {
+            'sum': 'one Python integer',
+            'json': 'JSON array, field ' + repr(binding.projection.names[0]),
+            'csv': 'CSV with header ' + repr(binding.projection.names[0]),
+            'array': 'contiguous native float64 memoryview',
+        }[binding.destination]
+        lines.extend(['Producer  ' + source, 'Destination  ' + target,
+                      'Guard  checked signed 64-bit arithmetic',
+                      'On decline  discard private output and replay in Python'])
+    return '\n'.join(lines)

@@ -1,0 +1,17 @@
+source,dest,stock_bytes,core_bytes
+dict,sum,392,0
+dict,json,230743,19601
+dict,csv,139743,7972
+dict,array,8856,8785
+json,sum,252134,5700
+json,json,479984,25301
+json,csv,390407,13672
+json,array,259496,15657
+csv,sum,73029,0
+csv,json,302503,19601
+csv,csv,212131,7972
+csv,array,81269,10453
+xml,sum,494015,10027
+xml,json,715035,29628
+xml,csv,624115,17999
+xml,array,494015,19984

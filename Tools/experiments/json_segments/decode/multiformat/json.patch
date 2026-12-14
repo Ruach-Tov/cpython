@@ -1,0 +1,53 @@
+--- a/scanner.c
++++ b/scanner.c
+@@ -279,6 +279,7 @@
+ py_encode_basestring_ascii(PyObject* Py_UNUSED(self), PyObject *pystr);
+ 
+ #include "keys.h"
++#include "binding.h"
+ 
+ enum FieldAction {
+     FIELD_UNKNOWN = 0, FIELD_SKIP = 1, FIELD_KEEP = 2,
+@@ -287,6 +288,7 @@
+ 
+ /* Per-call state. Only the direct records of a root array write slots. */
+ typedef struct {
++    WeaveProgram program;
+     PyObject *left, *right;
+     int64_t a, b, total;
+     unsigned seen;
+@@ -1316,10 +1318,8 @@
+     *next_idx_ptr = idx + 1;
+ 
+     if (row && !row->failed) {
+-        int64_t product;
+         if (row->seen != 3 ||
+-            __builtin_mul_overflow(row->a, row->b, &product) ||
+-            __builtin_add_overflow(row->total, product, &row->total)) {
++            !weave_row(&row->program, row->a, row->b, &row->total)) {
+             row->failed = 1;
+         }
+     }
+@@ -1831,7 +1831,7 @@
+     SumProducts sum = {0};
+     if (operands) {
+         if (!fields || !PyTuple_CheckExact(operands) ||
+-            PyTuple_GET_SIZE(operands) != 2 ||
++            (PyTuple_GET_SIZE(operands) != 2 && PyTuple_GET_SIZE(operands) != 3) ||
+             !PyUnicode_CheckExact(PyTuple_GET_ITEM(operands, 0)) ||
+             !PyUnicode_CheckExact(PyTuple_GET_ITEM(operands, 1)) ||
+             s->parse_int != (PyObject *)&PyLong_Type ||
+@@ -1839,6 +1839,13 @@
+             PyErr_SetString(PyExc_TypeError, "expected two field names and builtin numbers");
+             return NULL;
+         }
++        if (PyTuple_GET_SIZE(operands) == 3) {
++            if (!bind_program(&sum.program, PyTuple_GET_ITEM(operands, 2)))
++                return NULL;
++        }
++        else {
++            sum.program.product = 1;  /* original sum-of-products API */
++        }
+         sum.left = PyTuple_GET_ITEM(operands, 0);
+         sum.right = PyTuple_GET_ITEM(operands, 1);
+         sum.failed = !array;

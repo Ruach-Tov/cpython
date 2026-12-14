@@ -1,0 +1,132 @@
+--- a/keys.h
++++ b/keys.h
+@@ -21,6 +21,9 @@
+ typedef struct {
+ #if KEY_MODE >= 5
+     Candidate predicted[SLOTS];
++    /* Parallel arrays keep the candidate spans naturally aligned. */
++    unsigned char predicted_action[SLOTS];
++    unsigned char slot_action[256];
+ #if KEY_MODE == 6
+     size_t misses;
+ #endif
+@@ -104,6 +107,7 @@
+ #else
+ #if KEY_MODE >= 4
+ #if KEY_MODE >= 5
++    size_t ordinal = pos;
+     Candidate *prediction = &table->predicted[pos];
+     if (matches(*prediction, kind, span, available)) {
+ #if KEY_MODE == 6
+@@ -137,6 +141,7 @@
+         if (matches(c, kind, span, available)) {
+ #if KEY_MODE >= 5
+             *prediction = c;
++            table->predicted_action[ordinal] = table->slot_action[(pos + i) % 256];
+ #if KEY_MODE == 6
+             table->misses = 0;
+ #endif
+@@ -150,7 +155,7 @@
+ 
+ static inline void
+ learn(KeyTable *table, size_t pos, int kind, const void *span,
+-      Py_ssize_t length, PyObject *key)
++      Py_ssize_t length, PyObject *key, unsigned char decision)
+ {
+ #if KEY_MODE == 6
+     table->misses++;
+@@ -181,6 +186,7 @@
+ #else
+ #if KEY_MODE >= 5
+     table->predicted[pos] = (Candidate){key, span};
++    table->predicted_action[pos] = decision;
+ #endif
+ #if KEY_MODE >= 4
+     pos = bucket(kind, span, length);
+@@ -189,5 +195,8 @@
+     }
+ #endif
+     table->slots[pos] = (Candidate){key, span};
++#if KEY_MODE >= 5
++    table->slot_action[pos] = decision;
++#endif
+ #endif
+ }
+--- a/scanner.c
++++ b/scanner.c
+@@ -280,6 +280,11 @@
+ 
+ #include "keys.h"
+ 
++enum FieldAction {
++    FIELD_UNKNOWN = 0, FIELD_SKIP = 1, FIELD_KEEP = 2,
++    FIELD_LEFT = 4, FIELD_RIGHT = 8
++};
++
+ /* Per-call state. Only the direct records of a root array write slots. */
+ typedef struct {
+     PyObject *left, *right;
+@@ -1189,10 +1194,33 @@
+                     goto bail;
+                 }
+                 Py_SETREF(key, memokey);
+-                if (table && pos < SLOTS) {
+-                    learn(table, pos, kind, span, next_idx - idx - 2, key);
++            }
++            /* Recognition verifies the entire source span before consulting
++               a decision. A nested object may have learned a key without
++               recording a selection. Nested values never apply a decision. */
++            unsigned char decision = FIELD_UNKNOWN;
++            if (fields) {
++                if (hit) {
++                    decision = table->predicted_action[pos];
++                }
++                if (!decision) {
++                    int selected = PySet_Contains(fields, key);
++                    if (selected < 0)
++                        goto bail;
++                    decision = selected ? FIELD_KEEP : FIELD_SKIP;
++                    if (row && selected) {
++                        if (PyUnicode_Equal(key, row->left))
++                            decision |= FIELD_LEFT;
++                        if (PyUnicode_Equal(key, row->right))
++                            decision |= FIELD_RIGHT;
++                    }
++                    if (hit)
++                        table->predicted_action[pos] = decision;
+                 }
+             }
++            if (!hit && table && pos < SLOTS) {
++                learn(table, pos, kind, span, next_idx - idx - 2, key, decision);
++            }
+             pos++;
+             idx = next_idx;
+ 
+@@ -1206,12 +1234,7 @@
+             while (idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx))) idx++;
+ 
+             /* Once discarded, all descendants remain validation-only. */
+-            int keep = !memo->discard;
+-            if (fields) {
+-                keep = PySet_Contains(fields, key);
+-                if (keep < 0)
+-                    goto bail;
+-            }
++            int keep = fields ? (decision & FIELD_KEEP) : !memo->discard;
+             int outer = memo->discard;
+             if (row && keep) {
+                 memo->capture = 1;
+@@ -1227,11 +1250,11 @@
+                     row->failed = 1;
+                 }
+                 else {
+-                    if (PyUnicode_Equal(key, row->left)) {
++                    if (decision & FIELD_LEFT) {
+                         row->a = memo->integer;
+                         row->seen |= 1;
+                     }
+-                    if (PyUnicode_Equal(key, row->right)) {
++                    if (decision & FIELD_RIGHT) {
+                         row->b = memo->integer;
+                         row->seen |= 2;
+                     }

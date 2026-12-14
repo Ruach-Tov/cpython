@@ -3,6 +3,7 @@ m=../json_segments/decode/multiformat
 export PYTHONPATH=$PWD/clean PYTHONHASHSEED=1
 "$W" -X dev verify.py
 "$W" -X dev verify_progress.py
+"$W" -X dev verify_prover.py
 python3 -I "$m/output/reference.py" >clean/text.oracle
 python3 -I "$m/arrays/oracle.py" >clean/array.oracle
 "$W" -P -X dev "$m/output/verify_output.py" <clean/text.oracle
@@ -16,3 +17,4 @@ export PYTHONPATH=$PWD/sanitized ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_
 export LD_PRELOAD=$(cc -print-file-name=libasan.so)
 "$W" -X dev verify.py
 "$W" -X dev verify_progress.py
+"$W" -X dev verify_prover.py

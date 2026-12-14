@@ -49,9 +49,9 @@ expr = weave.compile('(quantity+price) - ((quantity-price)*price)')
 pairs = [(8,3), (10**12, -10**12), (5,2)]
 check(expr, pairs, [x+y-(x-y)*y for x,y in pairs], (3,1,0,10))
 
-# Exact cancellation after an overflowing intermediate.
+# Proven cancellation avoids even the first overflowing intermediate.
 cancel = weave.compile('quantity*price - price*quantity')
-check(cancel, [(hi,hi), (lo,lo), (hi,lo)], [0]*3, (3,3,0,0))
+check(cancel, [(hi,hi), (lo,lo), (hi,lo)], [0]*3, (3,0,0,0))
 for xy in ([(hi,1),(1,1),(lo,1)], [(lo,1),(-1,1),(hi,1)],
            [(hi,1),(hi,1),(hi,hi),(lo,1),(lo,1),(lo,hi)]):
     check(prod, xy, [x*y for x,y in xy])

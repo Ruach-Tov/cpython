@@ -1,0 +1,13 @@
+case,cpu,continuations_us,new_us
+product,1,23.647,28.257
+product,2,21.412,28.193
+product,3,21.458,26.661
+product,4,23.692,29.799
+cancel,1,34.477,49.979
+cancel,2,29.048,42.044
+cancel,3,30.358,42.722
+cancel,4,28.994,42.839
+partial,1,31.717,43.97
+partial,2,27.215,35.887
+partial,3,27.713,37.585
+partial,4,26.97,35.736

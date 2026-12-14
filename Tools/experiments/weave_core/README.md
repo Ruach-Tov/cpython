@@ -1,5 +1,7 @@
 # Weave Core
 
+[Prover v2](PROVER.md) connects field validation, integer arithmetic and text output.
+
 [Arithmetic continuations](PROGRESS.md) preserve completed rows, live operands
 and output buffers when signed 64-bit arithmetic overflows.
 
@@ -32,6 +34,9 @@ Program  01 00 01 01 04 00 05 00
   02  LOAD price
   04  MUL
   06  SUM into a fresh accumulator per row
+Guards  all required fields present and converted to int64
+Row integer  (-85070591730234615856620279821087277056, 85070591730234615865843651857942052864), truth None
+Decimal  '-0123456789', length (1, 40), width 1 byte
 Producer  XML row elements, direct child text
 Destination  CSV with header 'total'
 Arithmetic  signed 64-bit with exact integer continuation

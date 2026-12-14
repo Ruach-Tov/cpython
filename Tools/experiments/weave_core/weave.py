@@ -9,6 +9,7 @@ from xml.etree import ElementTree as ET
 import _unified
 from arrays import Matrix, INTEGER_RESULT
 from transduce import project
+from prover import optimize
 from unified import _EXCEL
 
 SOURCES = ('dict', 'json', 'csv', 'xml')
@@ -25,6 +26,16 @@ class Binding:
     @property
     def program(self):
         return self.projection.plan.program
+
+    @property
+    def proof(self):
+        return self.projection.proof
+
+    def row_text(self):
+        """Successful native row, excluding the header and inter-row separator."""
+        if self.destination not in ('csv', 'json'):
+            raise ValueError('requires a text destination')
+        return self.proof.row_text(self.projection.output(self.destination))
 
     def native(self, data):
         if self.source != 'dict' and type(data) is not str:
@@ -91,6 +102,10 @@ class Core:
     def program(self):
         return self.projection.plan.program
 
+    @property
+    def proof(self):
+        return self.projection.proof
+
     def bind(self, source, destination):
         if source not in SOURCES or destination not in DESTINATIONS:
             raise ValueError('unknown producer or destination')
@@ -127,24 +142,39 @@ def compile(expression, *, label='total'):
     projection = project((label, 'int', expression))
     if not projection.plan.paths:
         raise ValueError('expected at least one input field')
-    return Core(projection)
+    return Core(optimize(projection))
 
 
 def explain(binding):
     """Disassemble actual compiled words without reading user data."""
     p = binding.projection.plan
+    proof = binding.proof
     fields = [key for key, in p.paths]
     lines = ['Required fields  ' + ', '.join(fields),
-             'Program  ' + p.code.hex(' ')]
-    for i in range(0, len(p.code), 2):
-        op, arg = p.code[i:i+2]
-        name = ('', 'LOAD', 'ADD', 'SUB', 'MUL', 'SUM', 'ZERO')[op]
-        if op == 1:
+             'Program  ' + proof.code.hex(' ')]
+    for i in range(0, len(proof.code), 2):
+        op, arg = proof.code[i:i+2]
+        name = ('', 'LOAD', 'ADD', 'SUB', 'MUL', 'SUM', 'ZERO', 'CHECK')[op]
+        if op in (1, 7):
             name += ' ' + fields[arg]
         if op == 5 and isinstance(binding, Binding) and binding.destination != 'sum':
             name += ' into a fresh accumulator per row'
         lines.append(f'  {i:02}  {name}')
+    value = proof.result
+    decimal = value.decimal()
+    lines.extend(['Guards  all required fields present and converted to int64',
+                  f'Row integer  {value.bounds}, truth {value.truth}',
+                  f'Decimal  {"".join(sorted(decimal.alphabet))!r}, '
+                  f'length {decimal.length}, width {decimal.width} byte'])
+    if proof.validation_only:
+        lines.append('Validation only  ' + ', '.join(k for k, in proof.validation_only))
     if isinstance(binding, Binding):
+        if binding.destination in ('json', 'csv'):
+            row = binding.row_text()
+            if row.literal is not None:
+                lines.append(f'Constant row  {row.literal!r}')
+        if binding.source == 'dict':
+            lines.append('Layout  guard Unicode keys and recheck cached slots on each row')
         source = {
             'dict': 'exact dictionaries with Unicode keys and integer values',
             'json': 'JSON array, selected numeric fields',

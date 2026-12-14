@@ -29,4 +29,14 @@ edit('    t->row.p = p;', '''    t->row.p = p;
 edit('static PyMethodDef methods[] = {', '''static PyMethodDef methods[] = {
     {"records", records, METH_VARARGS, NULL},''')
 edit('#include "csv_rows.h"', '#define decimal sum_decimal\n#include "csv_rows.h"\n#undef decimal')
+
+# A CHECK prefix carries validation-only dependencies. The compiled demand
+# mask retains them, and the arithmetic interpreter starts after the prefix.
+edit('        if (op == W_LOAD) {', '''        if (op == W_CHECK) {
+            if (arg >= DEMAND_SLOTS || p->outputs || depth) return 0;
+            used |= BIT(arg);
+            p->operands[0] |= BIT(arg);
+            p->start[0] = (uint16_t)(i + 2);
+        }
+        else if (op == W_LOAD) {''')
 Path(sys.argv[2]).write_text(src)

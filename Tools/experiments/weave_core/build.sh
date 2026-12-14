@@ -6,6 +6,7 @@ mkdir -p "$dest"
 . ./prepare.sh
 patch -s -d "$dest" -p1 <"$m/arrays/csv.patch"
 patch -s -d "$dest" -p1 <"$m/arrays/arrays.patch"
+sed -i "s/W_ZERO = 6/W_ZERO = 6, W_CHECK = 7/" "$dest/machine.h"
 python3 stage.py "$dest/unified.c" "$dest/core.c"
 cp "$m/output/output.h" "$m/arrays/matrix.h" "$dest/"
 patch -s -d "$dest" -p1 <continuation.patch

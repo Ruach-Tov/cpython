@@ -1,0 +1,180 @@
+--- a/scanner.c
++++ b/scanner.c
+@@ -280,6 +280,7 @@
+ 
+ #include "keys.h"
+ #include "binding.h"
++#include "machine.h"
+ 
+ enum FieldAction {
+     FIELD_UNKNOWN = 0, FIELD_SKIP = 1, FIELD_KEEP = 2,
+@@ -296,6 +297,9 @@
+ } SumProducts;
+ 
+ typedef struct {
++    Row *demand;
++    int cursor;  /* -1 means validate without capturing this subtree */
++    int failed;
+     SumProducts *sum;
+     int capture;
+     int64_t integer;
+@@ -1152,6 +1156,8 @@
+     kind = PyUnicode_KIND(pystr);
+     end_idx = PyUnicode_GET_LENGTH(pystr) - 1;
+ 
++    Row *demand = memo->demand;
++    if (demand && memo->depth == 1) demand->seen = 0;
+     PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
+     SumProducts *row = memo->depth == 1 ? memo->sum : NULL;
+     if (row) {
+@@ -1220,6 +1226,27 @@
+                         table->predicted_action[pos] = decision;
+                 }
+             }
++            /* A cached transition is valid only at the record root. A
++               zero action is unknown, 1 is absent, and j+1 selects edge j.
++               A 255th edge cannot be encoded, so leave it uncached. */
++            int transition = 0;
++            if (demand && memo->cursor >= 0 && !memo->failed) {
++                State *states = demand->p->states;
++                if (!memo->cursor && hit) decision = table->predicted_action[pos];
++                if (decision) transition = decision - 1;
++                else {
++                    for (int j = states[memo->cursor].child; j; j = states[j].next) {
++                        if (PyUnicode_Equal(states[j].key, key)) {
++                            transition = j;
++                            break;
++                        }
++                    }
++                    if (!memo->cursor && transition < 255) {
++                        decision = (unsigned char)(transition + 1);
++                        if (hit) table->predicted_action[pos] = decision;
++                    }
++                }
++            }
+             if (!hit && table && pos < SLOTS) {
+                 learn(table, pos, kind, span, next_idx - idx - 2, key, decision);
+             }
+@@ -1242,7 +1269,34 @@
+                 memo->capture = 1;
+             }
+             memo->discard = !keep || row;
++            int parent = memo->cursor;
++            int slot = -1;
++            if (demand) {
++                memo->cursor = -1;
++                if (transition) {
++                    State *edge = demand->p->states + transition;
++                    /* A later duplicate replaces the entire object, even
++                       when the new object lacks previously captured keys. */
++                    demand->seen &= ~edge->needs;
++                    if (idx <= end_idx && PyUnicode_READ(kind, str, idx) == '{') {
++                        memo->cursor = transition;
++                    }
++                    else if (edge->slot >= 0 && idx <= end_idx) {
++                        Py_UCS4 first = PyUnicode_READ(kind, str, idx);
++                        if (first == '-' || (first >= '0' && first <= '9')) {
++                            slot = edge->slot;
++                            memo->capture = 1;
++                        }
++                    }
++                }
++            }
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
++            memo->cursor = parent;
++            if (slot >= 0) {
++                if (!memo->capture && val)
++                    put_integer(demand, slot, memo->integer);
++                memo->capture = 0;
++            }
+             memo->discard = outer;
+             if (row && keep && val) {
+                 /* Only a direct, bounded integer consumes the capture.
+@@ -1317,6 +1371,8 @@
+ 
+     *next_idx_ptr = idx + 1;
+ 
++    if (demand && memo->depth == 1 && !memo->failed && !reduce_row(demand))
++        memo->failed = 1;
+     if (row && !row->failed) {
+         if (row->seen != 3 ||
+             !weave_row(&row->program, row->a, row->b, &row->total)) {
+@@ -1373,6 +1429,9 @@
+     if (idx > end_idx || PyUnicode_READ(kind, str, idx) != ']') {
+         while (1) {
+ 
++            if (memo->demand && memo->depth == 0 &&
++                (idx > end_idx || PyUnicode_READ(kind, str, idx) != '{'))
++                memo->failed = 1;
+             if (memo->sum && memo->depth == 0 &&
+                 (idx > end_idx || PyUnicode_READ(kind, str, idx) != '{')) {
+                 memo->sum->failed = 1;
+@@ -1574,7 +1633,7 @@
+        now established the token type and boundary. Hooks get the original
+        spelling, and large integers retain the digit limit and errors. */
+     /* Retain the integer digit limit and any custom conversions. */
+-    if (memo->capture && memo->depth == 1 && !is_float &&
++    if (memo->capture && (memo->demand || memo->depth == 1) && !is_float &&
+         idx - digits <= 19 && magnitude <= INT64_MAX) {
+         memo->integer = digits == start ? (int64_t)magnitude : -(int64_t)magnitude;
+         *next_idx_ptr = idx;
+@@ -1805,10 +1864,10 @@
+     Py_ssize_t idx;
+     Py_ssize_t next_idx = -1;
+     PyObject *fields = NULL;
+-    PyObject *operands = NULL;
+-    static char *kwlist[] = {"string", "idx", "_fields", "_sum_products", NULL};
+-    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|$OO:scan_once", kwlist,
+-                                     &pystr, &idx, &fields, &operands))
++    PyObject *operands = NULL, *program = NULL;
++    static char *kwlist[] = {"string", "idx", "_fields", "_sum_products", "_demand", NULL};
++    if (!PyArg_ParseTupleAndKeywords(args, kwds, "On|$OOO:scan_once", kwlist,
++                                     &pystr, &idx, &fields, &operands, &program))
+         return NULL;
+ 
+     if (!PyUnicode_Check(pystr)) {
+@@ -1826,7 +1885,7 @@
+     }
+     /* Number the root record and direct children of the root array at
+        depth one. A nested array never starts a second projection. */
+-    int array = fields && idx >= 0 && idx < PyUnicode_GET_LENGTH(pystr) &&
++    int array = (fields || program) && idx >= 0 && idx < PyUnicode_GET_LENGTH(pystr) &&
+                 PyUnicode_READ_CHAR(pystr, idx) == '[';
+     SumProducts sum = {0};
+     if (operands) {
+@@ -1855,12 +1914,35 @@
+     if (memo.keys.dict == NULL) {
+         return NULL;
+     }
++    Row row = {0};
++    if (program) {
++        row.p = PyCapsule_GetPointer(program, PROGRAM);
++        if (!row.p) {
++            Py_DECREF(memo.keys.dict);
++            return NULL;
++        }
++        if (!array || fields || operands || s->object_hook != Py_None ||
++            s->array_hook != Py_None || s->object_pairs_hook != Py_None ||
++            s->parse_int != (PyObject *)&PyLong_Type ||
++            s->parse_float != (PyObject *)&PyFloat_Type) {
++            Py_DECREF(memo.keys.dict);
++            PyErr_SetNone(PyExc_NotImplementedError);
++            return NULL;
++        }
++        memo.demand = &row;
++        memo.discard = 1;
++    }
+     rval = scan_once_unicode(PyScannerObject_CAST(self),
+                              &memo, pystr, idx, &next_idx);
+     PyMem_Free(memo.keys.table);
+     Py_DECREF(memo.keys.dict);
+     if (rval == NULL)
+         return NULL;
++    if (program) {
++        Py_DECREF(rval);
++        rval = memo.failed ? Py_NewRef(Py_NotImplemented) : finish_row_sums(&row);
++        if (!rval) return NULL;
++    }
+     if (operands) {
+         Py_DECREF(rval);
+         rval = sum.failed ? Py_NewRef(Py_NotImplemented) : PyLong_FromInt64(sum.total);

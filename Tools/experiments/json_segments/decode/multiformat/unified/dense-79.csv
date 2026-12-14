@@ -1,0 +1,7 @@
+shape,reference,speedup,low,high,demand_calls,demand_bytes
+csv2,prior,0.9261,0.8788,0.9669,0.0,0.0
+csv2,tree,110.9636,91.2994,148.7762,0.0,0.0
+csv40,tree,50.7623,39.7253,57.1857,0.0,0.0
+csv40,prior,0.9634,0.8928,0.9807,0.0,0.0
+nested_csv0,tree,46.1798,41.2625,55.2165,0.0,0.0
+nested_csv38,tree,42.8779,36.6243,47.0932,0.0,0.0

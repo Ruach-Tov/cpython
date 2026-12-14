@@ -1,0 +1,29 @@
+--- a/scanner.c
++++ b/scanner.c
+@@ -2092,7 +2092,7 @@
+             PyErr_SetString(PyExc_ValueError, "output requires a strict demand scanner");
+             return NULL;
+         }
+-        if (PyTuple_CheckExact(spec) && PyTuple_GET_SIZE(spec) == 4) {
++        if (PyTuple_CheckExact(spec) && PyTuple_GET_SIZE(spec) == 5) {
+             if (!PyUnicode_IS_ASCII(pystr)) {
+                 Py_DECREF(memo.keys.dict);
+                 PyErr_SetNone(PyExc_NotImplementedError);
+@@ -2136,7 +2136,7 @@
+     PyMem_Free(memo.keys.table);
+     Py_DECREF(memo.keys.dict);
+     if (rval == NULL) {
+-        if (memo.matrix) Py_DECREF(matrix.buffer);
++        if (memo.matrix) discard_matrix(&matrix);
+         else if (spec) json_writer_discard(&output.writer);
+         if (render) json_writer_discard(&writer);
+         return NULL;
+@@ -2144,7 +2144,7 @@
+     if (memo.matrix) {
+         Py_DECREF(rval);
+         if (memo.failed) {
+-            Py_DECREF(matrix.buffer);
++            discard_matrix(&matrix);
+             rval = Py_NewRef(Py_NotImplemented);
+         }
+         else if (!(rval = finish_matrix(&matrix))) return NULL;

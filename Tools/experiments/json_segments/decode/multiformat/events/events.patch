@@ -1,0 +1,330 @@
+--- a/parser.c
++++ b/parser.c
+@@ -27,6 +27,7 @@
+ #include "expat.h"
+ #include "pyexpat.h"
+ #include "text_sink.h"
++#include "event_sink.h"
+ 
+ /* -------------------------------------------------------------------- */
+ /* configuration */
+@@ -3176,6 +3177,10 @@
+     int omit_end_names;
+     int direct_text;
+     const TextSink *text_sink;
++    const EventSink *event_sink;
++#ifdef WEAVE_EVENT_COUNTS
++    Py_ssize_t native_starts, native_ends, dicts, calls;
++#endif
+     PyObject *start_names;  /* NULL means resolve every opening name */
+ #ifdef WEAVE_NAME_COUNTS
+     Py_ssize_t lookups, hits, matched, ignored;
+@@ -3427,6 +3432,15 @@
+     if (PyErr_Occurred())
+         return;
+ 
++    if (self->event_sink) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->native_starts++;
++#endif
++        self->event_sink->start(self->target, tag_in, attrib_in);
++        (void)xmlparser_append_event(self, self->start_event_obj, Py_None);
++        return;
++    }
++
+     /* tag name */
+     if (self->start_names) {
+         tag = selected_name(self->start_names, tag_in);
+@@ -3454,6 +3468,9 @@
+     /* attributes */
+     if (attrib_in[0] && (!self->attribute_names ||
+                          PyTuple_GET_SIZE(self->attribute_names))) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->dicts++;
++#endif
+         attrib = PyDict_New();
+         if (!attrib) {
+             Py_DECREF(tag);
+@@ -3514,12 +3531,18 @@
+     }
+     else if (self->handle_start) {
+         if (attrib == NULL) {
++#ifdef WEAVE_EVENT_COUNTS
++            self->dicts++;
++#endif
+             attrib = PyDict_New();
+             if (!attrib) {
+                 Py_DECREF(tag);
+                 return;
+             }
+         }
++#ifdef WEAVE_EVENT_COUNTS
++        self->calls++;
++#endif
+         res = PyObject_CallFunctionObjArgs(self->handle_start,
+                                            tag, attrib, NULL);
+     } else
+@@ -3580,6 +3603,16 @@
+     if (PyErr_Occurred())
+         return;
+ 
++    if (self->event_sink) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->native_ends++;
++#endif
++        if (self->event_sink->end(self->target) < 0)
++            return;
++        (void)xmlparser_append_event(self, self->end_event_obj, Py_None);
++        return;
++    }
++
+     elementtreestate *st = self->state;
+     if (TreeBuilder_CheckExact(st, self->target))
+         /* shortcut */
+@@ -3590,11 +3623,17 @@
+     else if (self->handle_end && self->omit_end_names) {
+         /* Expat still matches tags. Only the target's unused argument
+            is elided, and event queue delivery below remains unchanged. */
++#ifdef WEAVE_EVENT_COUNTS
++        self->calls++;
++#endif
+         res = PyObject_CallOneArg(self->handle_end, Py_None);
+     }
+     else if (self->handle_end) {
+         tag = makeuniversal(self, tag_in);
+         if (tag) {
++#ifdef WEAVE_EVENT_COUNTS
++            self->calls++;
++#endif
+             res = PyObject_CallOneArg(self->handle_end, tag);
+             Py_DECREF(tag);
+         }
+@@ -3905,6 +3944,10 @@
+ #ifdef WEAVE_NAME_COUNTS
+     self->lookups = self->hits = self->matched = self->ignored = 0;
+ #endif
++    self->event_sink = NULL;
++#ifdef WEAVE_EVENT_COUNTS
++    self->native_starts = self->native_ends = self->dicts = self->calls = 0;
++#endif
+     self->text_sink = NULL;
+     self->omit_end_names = 0;
+     self->entity = PyDict_New();
+@@ -4707,7 +4750,40 @@
+ }
+ #endif
+ 
++static PyObject *
++xmlparser_select_events(XMLParserObject *self, PyObject *api)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    const EventSink *sink = PyCapsule_GetPointer(api, EVENT_SINK_NAME);
++    if (!sink)
++        return NULL;
++    if (!self->target || !Py_IS_TYPE(self->target, sink->type) ||
++        !self->text_sink || !self->direct_text) {
++        PyErr_SetString(PyExc_TypeError, "expected a direct Weave text target");
++        return NULL;
++    }
++    if (sink->prepare(self->target) < 0)
++        return NULL;
++    self->event_sink = sink;
++    Py_RETURN_NONE;
++}
++
++#ifdef WEAVE_EVENT_COUNTS
++static PyObject *
++xmlparser_event_counts(XMLParserObject *self, PyObject *ignored)
++{
++    return Py_BuildValue("(nnnn)", self->native_starts, self->native_ends,
++                         self->dicts, self->calls);
++}
++#endif
++
+ static PyMethodDef xmlparser_methods[] = {
++#ifdef WEAVE_EVENT_COUNTS
++    {"_event_counts", (PyCFunction)xmlparser_event_counts, METH_NOARGS, NULL},
++#endif
++    {"_select_events", (PyCFunction)xmlparser_select_events, METH_O,
++     "Deliver structure and raw attributes directly to a Weave target."},
+ #ifdef WEAVE_NAME_COUNTS
+     {"_name_counts", (PyCFunction)xmlparser_name_counts, METH_NOARGS, NULL},
+ #endif
+--- a/formats.c
++++ b/formats.c
+@@ -2,6 +2,7 @@
+ #include <Python.h>
+ #include "binding.h"
+ #include "text_sink.h"
++#include "event_sink.h"
+ 
+ /* Only recognize short plain decimal integers here. Python int() handles
+    whitespace, underscores, Unicode digits, digit limits and large operands. */
+@@ -112,6 +113,9 @@
+     PyObject_HEAD
+     WeaveProgram program;
+     PyObject *record, *key[2];
++    /* UTF-8 views backed by the target's strong record and key references. */
++    const char *selector[3];
++    Py_ssize_t length[3];
+     Py_ssize_t depth;
+     int children, active, seen, pending, failed;
+     char buf[20];
+@@ -130,6 +134,82 @@
+     Py_TYPE(t)->tp_free((PyObject *)t);
+ }
+ 
++enum { LEFT = 1, RIGHT = 2, RECORD = 4 };
++
++static int
++prepare_events(PyObject *obj)
++{
++    Target *t = (Target *)obj;
++    for (int i = 0; i < 3; i++) {
++        PyObject *name = i == 2 ? t->record : t->key[i];
++        t->selector[i] = PyUnicode_AsUTF8AndSize(name, &t->length[i]);
++        if (!t->selector[i])
++            return -1;
++    }
++    return 0;
++}
++
++/* Expat's URI}local corresponds to {URI}local. Restrict matching to
++   roles possible at this depth. Equal operands must set both bits. */
++static inline int
++roles(Target *t, const char *raw, int wanted)
++{
++    Py_ssize_t n = (Py_ssize_t)strlen(raw);
++    int expanded = memchr(raw, '}', n) != NULL;
++    int mask = 0;
++    for (int i = 0; i < 3; i++) {
++        const char *name = t->selector[i];
++        if ((wanted & (1 << i)) && t->length[i] == n + expanded &&
++            (!expanded || name[0] == '{') && !memcmp(name + expanded, raw, n))
++            mask |= 1 << i;
++    }
++    return mask;
++}
++
++static inline void
++begin_field(Target *t, int mask)
++{
++    t->used = 0;
++    t->digits = t->sign = 0;
++    t->magnitude = 0;
++    t->pending = mask & ~t->seen;
++}
++
++static void
++start_event(PyObject *obj, const char *name, const char **attrs)
++{
++    Target *t = (Target *)obj;
++    t->depth++;
++    if (t->failed)
++        return;
++    if (t->depth == 2) {
++        t->active = roles(t, name, RECORD);
++        t->seen = 0;
++        if (!t->active || t->children)
++            return;
++        /* Expat has normalized values and checked duplicate attributes. */
++        for (; *attrs && t->seen != (LEFT | RIGHT); attrs += 2) {
++            int mask = roles(t, attrs[0], LEFT | RIGHT);
++            if (!mask)
++                continue;
++            int64_t value;
++            if (!decimal(attrs[1], (Py_ssize_t)strlen(attrs[1]), &value)) {
++                t->failed = 1;
++                return;
++            }
++            if (mask & LEFT) t->value[0] = value;
++            if (mask & RIGHT) t->value[1] = value;
++            t->seen |= mask;
++        }
++    }
++    else if (t->active && t->children && t->depth == 3) {
++        int wanted = (LEFT | RIGHT) & ~t->seen;
++        begin_field(t, wanted ? roles(t, name, wanted) : 0);
++    }
++    else if (t->pending)
++        t->failed = 1;  /* mixed content */
++}
++
+ static PyObject *
+ start(Target *t, PyObject *const *args, Py_ssize_t nargs)
+ {
+@@ -158,9 +238,7 @@
+         }
+     }
+     else if (t->active && t->children && t->depth == 3) {
+-        t->used = 0;
+-        t->digits = t->sign = 0;
+-        t->magnitude = 0;
++        begin_field(t, 0);
+         for (int k = 0; k < 2; k++) {
+             if (tag != Py_None && !(t->seen & (1 << k)) && PyUnicode_Equal(tag, t->key[k]))
+                 t->pending |= 1 << k;
+@@ -221,12 +299,13 @@
+     Py_RETURN_NONE;
+ }
+ 
+-static PyObject *
+-end(Target *t, PyObject *tag)
++static int
++end_event(PyObject *obj)
+ {
++    Target *t = (Target *)obj;
+     if (!t->depth) {
+         PyErr_SetString(PyExc_ValueError, "unbalanced XML events");
+-        return NULL;
++        return -1;
+     }
+     if (t->depth == 3 && t->pending && !t->failed) {
+         int64_t v;
+@@ -247,6 +326,14 @@
+         t->active = 0;
+     }
+     t->depth--;
++    return 0;
++}
++
++static PyObject *
++end(Target *t, PyObject *tag)
++{
++    if (end_event((PyObject *)t) < 0)
++        return NULL;
+     Py_RETURN_NONE;
+ }
+ 
+@@ -321,6 +408,14 @@
+         Py_XDECREF(api);
+         Py_DECREF(mod);
+         return NULL;
++    }
++    Py_DECREF(api);
++    static const EventSink events = {&TargetType, prepare_events, start_event, end_event};
++    api = PyCapsule_New((void *)&events, EVENT_SINK_NAME, NULL);
++    if (!api || PyModule_AddObjectRef(mod, "_EVENTS_V1", api) < 0) {
++        Py_XDECREF(api);
++        Py_DECREF(mod);
++        return NULL;
+     }
+     Py_DECREF(api);
+     return mod;
+--- a/weave.py
++++ b/weave.py
+@@ -106,7 +106,12 @@
+                     pass
+             if hasattr(parser, '_select_text') and hasattr(native, '_TEXT_V1'):
+                 parser._select_text(native._TEXT_V1, True)
+-                if hasattr(parser, '_select_start_names'):
++                if hasattr(parser, '_select_events') and hasattr(native, '_EVENTS_V1'):
++                    try:
++                        parser._select_events(native._EVENTS_V1)
++                    except UnicodeEncodeError:
++                        pass  # Keep ordinary events for surrogate selectors.
++                elif hasattr(parser, '_select_start_names'):
+                     try:
+                         parser._select_start_names(start_names)
+                     except UnicodeEncodeError:

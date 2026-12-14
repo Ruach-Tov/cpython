@@ -1,0 +1,478 @@
+--- a/unified.c
++++ b/unified.c
+@@ -80,6 +80,7 @@
+     }
+     static const uint8_t product[] = {W_LOAD, 0, W_LOAD, 1, W_MUL, 0, W_SUM, 0};
+     p->product = size == sizeof(product) && !memcmp(p->code, product, size);
++    if (p->guard >= 0) used |= BIT(p->guard);
+     return !depth && slots && used == slots;
+ }
+ 
+@@ -87,7 +88,12 @@
+ compile_plan(PyObject *module, PyObject *args)
+ {
+     PyObject *edges, *code;
+-    if (!PyArg_ParseTuple(args, "OO", &edges, &code)) return NULL;
++    int guard = -1, withdraw = 1;
++    if (!PyArg_ParseTuple(args, "OO|ip", &edges, &code, &guard, &withdraw)) return NULL;
++    if (guard < -1 || guard >= DEMAND_SLOTS) {
++        PyErr_SetString(PyExc_ValueError, "invalid predicate slot");
++        return NULL;
++    }
+     if (!PyTuple_CheckExact(edges) || !PyBytes_CheckExact(code) ||
+         PyTuple_GET_SIZE(edges) >= STATES) {
+         PyErr_SetString(PyExc_ValueError, "expected at most 255 transitions and bytes");
+@@ -97,6 +103,8 @@
+     Program *p = PyMem_Calloc(1, sizeof(*p) + n * sizeof(State));
+     if (!p) return PyErr_NoMemory();
+     p->count = n;
++    p->guard = guard;
++    p->withdraw = withdraw && guard >= 0;
+     if (!validate(p, edges, code)) {
+         PyMem_Free(p);
+         if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid demand program");
+@@ -116,7 +124,7 @@
+     State record;
+     uint32_t attributes;
+     Py_ssize_t depth, skip;
+-    int state, failed, pending, digits, sign;
++    int state, failed, pending, digits, sign, invalid;
+     int64_t magnitude;
+ } Target;
+ 
+@@ -153,7 +161,7 @@
+ consume(PyObject *obj, const char *data, Py_ssize_t n, int direct)
+ {
+     Target *t = (Target *)obj;
+-    if (t->failed || t->pending < 0) return 1;
++    if (t->failed || t->pending < 0 || t->digits < 0) return 1;
+     for (Py_ssize_t i = 0; i < n; i++) {
+         if (!t->digits && !t->sign && (data[i] == '+' || data[i] == '-')) {
+             t->sign = data[i] == '-' ? -1 : 1;
+@@ -161,7 +169,7 @@
+         }
+         unsigned digit = (unsigned)(data[i] - '0');
+         if (digit > 9 || t->digits == 18) {
+-            t->failed = 1;
++            t->digits = -1;  /* Invalid input matters only on accepted rows. */
+             break;
+         }
+         t->magnitude = 10*t->magnitude + digit;
+@@ -173,8 +181,12 @@
+ static void
+ commit_number(Target *t)
+ {
+-    if (!t->digits) t->failed = 1;
+-    put_integer(&t->row, t->pending, t->sign < 0 ? -t->magnitude : t->magnitude);
++    if (t->digits <= 0) {
++        if (t->pending == t->row.p->guard) t->failed = 1;
++        t->invalid = 1;
++        t->row.seen |= BIT(t->pending);  /* Preserve first-match semantics. */
++    }
++    else put_integer(&t->row, t->pending, t->sign < 0 ? -t->magnitude : t->magnitude);
+     t->pending = -1;
+ }
+ 
+@@ -191,9 +203,14 @@
+             return;
+         }
+         t->row.seen = 0;
++        t->invalid = 0;
+         t->state = 0;
+     }
+     else {
++        if (t->row.p->withdraw && inactive(&t->row)) {
++            t->skip = t->depth;
++            return;
++        }
+         if (t->pending >= 0) {
+             t->failed = 1;  /* Mixed content requires ElementTree text semantics. */
+             return;
+@@ -214,7 +231,7 @@
+                 begin_number(t, states[edge].slot);
+                 consume(obj, attrs[1], (Py_ssize_t)strlen(attrs[1]), 1);
+                 commit_number(t);
+-                if (t->failed) return;
++                if (t->failed || (t->row.p->withdraw && inactive(&t->row))) return;
+             }
+         }
+     }
+@@ -229,7 +246,8 @@
+     else if (!t->failed && !t->skip && t->depth >= 2) {
+         if (t->pending >= 0) commit_number(t);
+         if (t->depth == 2) {
+-            if (!t->failed && !reduce_row(&t->row)) t->failed = 1;
++            if (!t->failed && ((t->invalid && !inactive(&t->row)) ||
++                               !reduce_row(&t->row))) t->failed = 1;
+         }
+         else t->state = t->row.p->states[t->state].parent;
+     }
+--- a/unified.py
++++ b/unified.py
+@@ -28,7 +28,7 @@
+ ARITH = {ADD: operator.add, SUB: operator.sub, MUL: operator.mul}
+ 
+ 
+-def compile_plan(fields, *expressions):
++def compile_plan(fields, *expressions, where=None, withdraw=True):
+     """Compile logical field paths before choosing a producer."""
+     if not expressions:
+         raise ValueError('expected at least one reduction')
+@@ -56,6 +56,15 @@
+         emit(ast.parse(expr, mode='eval').body)
+         code.extend((SUM, 0))
+ 
++    # Bind the guard after emitting the reductions so the existing product
++    # program stays byte-for-byte identical. Aliases share an operand slot.
++    guard = -1
++    if where is not None:
++        if type(where) is not str or where not in fields:
++            raise ValueError('where must name a declared field')
++        emit(ast.Name(where, ast.Load()))
++        guard = code[-1]
++        del code[-2:]
+     # State zero is the record. Emit each common prefix just once.
+     states = {(): 0}
+     edges = []
+@@ -68,7 +77,7 @@
+         edges[states[path]-1][2] = slot
+     edges = tuple(map(tuple, edges))
+     code = bytes(code)
+-    return Plan(tuple(paths), edges, code, _unified.compile(edges, code))
++    return Plan(tuple(paths), edges, code, _unified.compile(edges, code, guard, withdraw), guard)
+ 
+ 
+ @dataclass(frozen=True, slots=True)
+@@ -77,6 +86,7 @@
+     edges: tuple
+     code: bytes
+     program: object
++    guard: int = -1
+ 
+     def json(self):
+         decoder = json.JSONDecoder()
+@@ -146,7 +156,12 @@
+     def evaluate(self, rows, read):
+         totals = [0] * self.code[::2].count(SUM)
+         for row in rows:
+-            values = [read(row, path) for path in self.paths]
++            if self.guard >= 0:
++                active = read(row, self.paths[self.guard])
++                if not active:
++                    continue
++            values = [active if i == self.guard else read(row, path)
++                      for i, path in enumerate(self.paths)]
+             stack = []
+             out = 0
+             for op, arg in zip(self.code[::2], self.code[1::2]):
+--- a/scanner.c
++++ b/scanner.c
+@@ -282,6 +282,10 @@
+ #include "binding.h"
+ #include "machine.h"
+ 
++enum CaptureMode {
++    CAP_NONE, CAP_INTEGER, CAP_DELAY, CAP_BOOLEAN, CAP_SPAN
++};
++
+ enum FieldAction {
+     FIELD_UNKNOWN = 0, FIELD_SKIP = 1, FIELD_KEEP = 2,
+     FIELD_LEFT = 4, FIELD_RIGHT = 8
+@@ -298,6 +302,9 @@
+ 
+ typedef struct {
+     Row *demand;
++    uint32_t deferred;
++    Py_ssize_t offsets[DEMAND_SLOTS];
++    unsigned char lengths[DEMAND_SLOTS];
+     int cursor;  /* -1 means validate without capturing this subtree */
+     int failed;
+     SumProducts *sum;
+@@ -1157,7 +1164,10 @@
+     end_idx = PyUnicode_GET_LENGTH(pystr) - 1;
+ 
+     Row *demand = memo->demand;
+-    if (demand && memo->depth == 1) demand->seen = 0;
++    if (demand && memo->depth == 1) {
++        demand->seen = 0;
++        memo->deferred = 0;
++    }
+     PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
+     SumProducts *row = memo->depth == 1 ? memo->sum : NULL;
+     if (row) {
+@@ -1266,7 +1276,7 @@
+             int keep = fields ? (decision & FIELD_KEEP) : !memo->discard;
+             int outer = memo->discard;
+             if (row && keep) {
+-                memo->capture = 1;
++                memo->capture = CAP_INTEGER;
+             }
+             memo->discard = !keep || row;
+             int parent = memo->cursor;
+@@ -1278,6 +1288,7 @@
+                     /* A later duplicate replaces the entire object, even
+                        when the new object lacks previously captured keys. */
+                     demand->seen &= ~edge->needs;
++                    memo->deferred &= ~edge->needs;
+                     if (idx <= end_idx && PyUnicode_READ(kind, str, idx) == '{') {
+                         memo->cursor = transition;
+                     }
+@@ -1285,7 +1296,14 @@
+                         Py_UCS4 first = PyUnicode_READ(kind, str, idx);
+                         if (first == '-' || (first >= '0' && first <= '9')) {
+                             slot = edge->slot;
+-                            memo->capture = 1;
++                            /* A duplicate guard can reactivate a row. Keep
++                               bounded integers as validated source spans. */
++                            memo->capture = demand->p->withdraw && inactive(demand) ? CAP_DELAY : CAP_INTEGER;
++                        }
++                        else if (edge->slot == demand->p->guard &&
++                                 (first == 't' || first == 'f')) {
++                            slot = edge->slot;
++                            memo->capture = CAP_BOOLEAN;
+                         }
+                     }
+                 }
+@@ -1293,16 +1311,24 @@
+             PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
+             memo->cursor = parent;
+             if (slot >= 0) {
+-                if (!memo->capture && val)
++                if (val && !memo->capture)
+                     put_integer(demand, slot, memo->integer);
+-                memo->capture = 0;
++                else if (val && memo->capture == CAP_BOOLEAN && PyBool_Check(val))
++                    put_integer(demand, slot, val == Py_True);
++                else if (val && memo->capture == CAP_SPAN) {
++                    memo->offsets[slot] = idx;
++                    memo->lengths[slot] = (unsigned char)(next_idx - idx);
++                    memo->deferred |= BIT(slot);
++                    COUNT(demand, deferred);
++                }
++                memo->capture = CAP_NONE;
+             }
+             memo->discard = outer;
+             if (row && keep && val) {
+                 /* Only a direct, bounded integer consumes the capture.
+                    A later duplicate replaces the previous operand. */
+                 if (memo->capture) {
+-                    memo->capture = 0;
++                    memo->capture = CAP_NONE;
+                     row->failed = 1;
+                 }
+                 else {
+@@ -1371,8 +1397,22 @@
+ 
+     *next_idx_ptr = idx + 1;
+ 
+-    if (demand && memo->depth == 1 && !memo->failed && !reduce_row(demand))
+-        memo->failed = 1;
++    if (demand && memo->depth == 1 && !memo->failed) {
++        if (!inactive(demand)) {
++            while (memo->deferred) {
++                int k = __builtin_ctz(memo->deferred);
++                memo->deferred &= memo->deferred - 1;
++                Py_ssize_t pos = memo->offsets[k], stop = pos + memo->lengths[k];
++                int negative = PyUnicode_READ(kind, str, pos) == '-';
++                int64_t value = 0;
++                for (pos += negative; pos < stop; pos++)
++                    value = value * 10 + (PyUnicode_READ(kind, str, pos) - '0');
++                COUNT(demand, resumed);
++                put_integer(demand, k, negative ? -value : value);
++            }
++        }
++        if (!reduce_row(demand)) memo->failed = 1;
++    }
+     if (row && !row->failed) {
+         if (row->seen != 3 ||
+             !weave_row(&row->program, row->a, row->b, &row->total)) {
+@@ -1585,7 +1625,11 @@
+     }
+     uint64_t magnitude = first - '0';
+     idx++;
+-    if (first != '0') {
++    if (first != '0' && memo->capture == CAP_DELAY) {
++        while (idx <= end_idx && PyUnicode_READ(kind, str, idx) - (Py_UCS4)'0' <= 9)
++            idx++;
++    }
++    else if (first != '0') {
+         Py_ssize_t last = digits + Py_MIN(end_idx - digits, 18);
+         while (idx <= last) {
+             Py_UCS4 digit = PyUnicode_READ(kind, str, idx) - '0';
+@@ -1633,11 +1677,16 @@
+        now established the token type and boundary. Hooks get the original
+        spelling, and large integers retain the digit limit and errors. */
+     /* Retain the integer digit limit and any custom conversions. */
+-    if (memo->capture && (memo->demand || memo->depth == 1) && !is_float &&
++    if (memo->capture == CAP_DELAY && !is_float && idx - digits <= 18) {
++        memo->capture = CAP_SPAN;  /* Deferred. A sign plus 18 digits fits the offset pair. */
++        *next_idx_ptr = idx;
++        Py_RETURN_NONE;
++    }
++    if (memo->capture == CAP_INTEGER && (memo->demand || memo->depth == 1) && !is_float &&
+         idx - digits <= 19 && magnitude <= INT64_MAX) {
+         memo->integer = digits == start ? (int64_t)magnitude : -(int64_t)magnitude;
+         *next_idx_ptr = idx;
+-        memo->capture = 0;
++        memo->capture = CAP_NONE;
+         Py_RETURN_NONE;
+     }
+     if (memo->discard && ((is_float && s->parse_float == (PyObject *)&PyFloat_Type) ||
+--- a/machine.h
++++ b/machine.h
+@@ -1,6 +1,6 @@
+ /* Shared, producer-independent reduction state. Include after weave.h. */
+ enum { STATES = 256, DEMAND_SLOTS = 32, OUTPUTS = 16, WORDS = 256 };
+-#define PROGRAM "weave.unified.v1"
++#define PROGRAM "weave.conditional.v1"
+ #define BIT(i) (UINT32_C(1) << (i))
+ 
+ /* State zero is the record. Zero links terminate sibling lists. */
+@@ -14,7 +14,7 @@
+ 
+ typedef struct {
+     PyObject *owner;
+-    int count, outputs, size, product;
++    int count, outputs, size, product, guard, withdraw;
+     uint8_t code[2 * WORDS];
+     State states[];
+ } Program;
+@@ -23,11 +23,29 @@
+     Program *p;
+     uint32_t seen;
+     int64_t values[DEMAND_SLOTS], totals[OUTPUTS];
++#ifdef DEMAND_COUNTS
++    unsigned long long stored, deferred, resumed, rejected, reduced;
++#endif
+ } Row;
+ 
++#ifdef DEMAND_COUNTS
++#  define COUNT(row, field) ((row)->field++)
++#else
++#  define COUNT(row, field) ((void)0)
++#endif
++
++/* A false JSON guard is provisional until the record closes. */
++static inline int
++inactive(const Row *row)
++{
++    int g = row->p->guard;
++    return g >= 0 && (row->seen & BIT(g)) && !row->values[g];
++}
++
+ static inline void
+ put_integer(Row *t, int slot, int64_t value)
+ {
++    if (slot != t->p->guard) COUNT(t, stored);
+     t->values[slot] = value;
+     t->seen |= BIT(slot);
+ }
+@@ -36,6 +54,11 @@
+ reduce_row(Row *t)
+ {
+     Program *p = t->p;
++    if (inactive(t)) {
++        COUNT(t, rejected);
++        return 1;
++    }
++    COUNT(t, reduced);
+     if (t->seen != p->states[0].needs) return 0;
+     if (p->product) {
+         int64_t value;
+@@ -74,6 +97,11 @@
+         }
+         PyTuple_SET_ITEM(values, i, v);
+     }
++#ifdef DEMAND_COUNTS
++    return Py_BuildValue("(NKKKKK)", values, t->stored, t->deferred, t->resumed,
++                         t->rejected, t->reduced);
++#else
+     return values;
++#endif
+ }
+ 
+--- a/csv_rows.h
++++ b/csv_rows.h
+@@ -55,7 +55,12 @@
+     }
+     /* Dense leading columns have a direct column-to-slot mapping. */
+     int dense = 0;
++    /* Local to this document. After 16 accepted rows stop saving spans
++       until the next rejection. Always check the predicate at commit. */
++    unsigned recent = 1;
+     int header = 1;
++    /* Offsets refer to the caller-owned, immutable UTF-8 document. */
++    Py_ssize_t offsets[DEMAND_SLOTS], sizes[DEMAND_SLOTS];
+     while (i < n) {
+         if (s[i] == '\r' || s[i] == '\n') {
+             if (header) Py_RETURN_NOTIMPLEMENTED;
+@@ -63,6 +68,8 @@
+             continue;
+         }
+         row.seen = 0;
++        int defer = p->withdraw && recent;
++        uint32_t pending = 0;
+         int next = 0;
+         Py_ssize_t col = 0;
+         for (;;) {
+@@ -91,20 +98,26 @@
+                         column[k] = col;  /* DictReader keeps the last duplicate */
+                 }
+             }
+-            else if (dense) {
+-                if (col < count) {
+-                    int64_t v;
+-                    if (!decimal(s+start, size, &v)) Py_RETURN_NOTIMPLEMENTED;
+-                    put_integer(&row, order[col], v);
++            else if (!(defer && inactive(&row))) {
++                int slot = -1;
++                if (dense && col < count) slot = order[col];
++                else if (!dense && next < count && col == column[order[next]])
++                    slot = order[next++];
++                if (slot >= 0) {
++                    if (defer && slot != p->guard && !(row.seen & BIT(p->guard))) {
++                        offsets[slot] = start;
++                        sizes[slot] = size;
++                        pending |= BIT(slot);
++                        COUNT(&row, deferred);
++                    }
++                    else {
++                        int64_t v;
++                        /* A failed conversion leaves the slot absent.
++                           Only an accepted row needs to replay it. */
++                        if (decimal(s+start, size, &v)) put_integer(&row, slot, v);
++                    }
+                 }
+             }
+-            else if (next < count && col == column[order[next]]) {
+-                int64_t v;
+-                if (!decimal(s+start, size, &v)) Py_RETURN_NOTIMPLEMENTED;
+-                do {
+-                    put_integer(&row, order[next++], v);
+-                } while (next < count && col == column[order[next]]);
+-            }
+             col++;
+             if (i == n || s[i] == '\r' || s[i] == '\n') break;
+             if (s[i++] != ',') Py_RETURN_NOTIMPLEMENTED;
+@@ -124,7 +137,20 @@
+                 if (column[order[k]] != k) dense = 0;
+             header = 0;
+         }
+-        else if (!reduce_row(&row)) Py_RETURN_NOTIMPLEMENTED;
++        else {
++            recent = ((recent << 1) | inactive(&row)) & 0xffff;
++            if (pending && !inactive(&row)) {
++                while (pending) {
++                    int k = __builtin_ctz(pending);
++                    pending &= pending - 1;
++                    int64_t v;
++                    if (!decimal(s+offsets[k], sizes[k], &v)) Py_RETURN_NOTIMPLEMENTED;
++                    COUNT(&row, resumed);
++                    put_integer(&row, k, v);
++                }
++            }
++            if (!reduce_row(&row)) Py_RETURN_NOTIMPLEMENTED;
++        }
+     }
+     return finish_row_sums(&row);
+ }

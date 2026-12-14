@@ -1,0 +1,93 @@
+--- a/parser.c
++++ b/parser.c
+@@ -3172,6 +3172,7 @@
+     PyObject *handle_start;
+     PyObject *handle_data;
+     PyObject *handle_end;
++    int omit_end_names;
+ 
+     PyObject *handle_comment;
+     PyObject *handle_pi;
+@@ -3511,6 +3512,11 @@
+         res = treebuilder_handle_end(
+             (TreeBuilderObject*) self->target, Py_None
+             );
++    else if (self->handle_end && self->omit_end_names) {
++        /* Expat still matches tags. Only the target's unused argument
++           is elided, and event queue delivery below remains unchanged. */
++        res = PyObject_CallOneArg(self->handle_end, Py_None);
++    }
+     else if (self->handle_end) {
+         tag = makeuniversal(self, tag_in);
+         if (tag) {
+@@ -3817,6 +3823,7 @@
+                                      const char *encoding)
+ /*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
+ {
++    self->omit_end_names = 0;
+     self->entity = PyDict_New();
+     if (!self->entity)
+         return -1;
+@@ -4535,7 +4542,18 @@
+     .slots = treebuilder_slots,
+ };
+ 
++static PyObject *
++xmlparser_omit_end_names(XMLParserObject *self, PyObject *Py_UNUSED(ignored))
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    self->omit_end_names = 1;
++    Py_RETURN_NONE;
++}
++
+ static PyMethodDef xmlparser_methods[] = {
++    {"_omit_end_names", (PyCFunction)xmlparser_omit_end_names, METH_NOARGS,
++     "Pass None to this target's end method instead of resolving the tag."},
+     _ELEMENTTREE_XMLPARSER_FEED_METHODDEF
+     _ELEMENTTREE_XMLPARSER_CLOSE_METHODDEF
+     _ELEMENTTREE_XMLPARSER_FLUSH_METHODDEF
+--- a/formats.c
++++ b/formats.c
+@@ -128,10 +128,13 @@
+ }
+ 
+ static PyObject *
+-start(Target *t, PyObject *args)
++start(Target *t, PyObject *const *args, Py_ssize_t nargs)
+ {
+-    PyObject *tag, *attrs;
+-    if (!PyArg_ParseTuple(args, "UO!", &tag, &PyDict_Type, &attrs)) return NULL;
++    if (nargs != 2 || !PyUnicode_Check(args[0]) || !PyDict_Check(args[1])) {
++        PyErr_SetString(PyExc_TypeError, "expected a tag and attribute dictionary");
++        return NULL;
++    }
++    PyObject *tag = args[0], *attrs = args[1];
+     t->depth++;
+     if (t->failed) Py_RETURN_NONE;
+     if (t->depth == 2) {
+@@ -213,7 +216,7 @@
+ }
+ 
+ static PyMethodDef target_methods[] = {
+-    {"start", (PyCFunction)start, METH_VARARGS, NULL},
++    {"start", _PyCFunction_CAST(start), METH_FASTCALL, NULL},
+     {"end", (PyCFunction)end, METH_O, NULL},
+     {"data", (PyCFunction)data, METH_O, NULL},
+     {"close", (PyCFunction)finish, METH_NOARGS, NULL},
+--- a/weave.py
++++ b/weave.py
+@@ -92,7 +92,12 @@
+ 
+         def run(text):
+             target = native.xml_target(record, left, right, code, children)
+-            value = ET.fromstring(text, parser=ET.XMLParser(target=target))
++            parser = ET.XMLParser(target=target)
++            # The target completes fields using the depth and pending slots.
++            # Stock ElementTree can still supply the ordinary name.
++            if hasattr(parser, '_omit_end_names'):
++                parser._omit_end_names()
++            value = ET.fromstring(text, parser=parser)
+             if value is not NotImplemented:
+                 return value
+             root = ET.fromstring(text)

@@ -1,0 +1,161 @@
+--- a/parser.c
++++ b/parser.c
+@@ -3173,6 +3173,7 @@
+     PyObject *handle_data;
+     PyObject *handle_end;
+     int omit_end_names;
++    PyObject *attribute_names;  /* NULL means all, () means none */
+ 
+     PyObject *handle_comment;
+     PyObject *handle_pi;
+@@ -3385,6 +3386,27 @@
+     return 0;
+ }
+ 
++/* Expat has already checked the entire tag and expanded namespaces.
++   Its URI}local corresponds to ElementTree's {URI}local. Compare lengths
++   as well as bytes so embedded NULs in selectors cannot give false hits. */
++static inline PyObject *
++selected_attribute(PyObject *names, const char *raw)
++{
++    Py_ssize_t n = (Py_ssize_t)strlen(raw);
++    int expanded = memchr(raw, '}', n) != NULL;
++    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i++) {
++        PyObject *name = PyTuple_GET_ITEM(names, i);
++        Py_ssize_t size;
++        const char *utf8 = PyUnicode_AsUTF8AndSize(name, &size);
++        if (!utf8)
++            return NULL;
++        if (size == n + expanded && (!expanded || utf8[0] == '{') &&
++            memcmp(utf8 + expanded, raw, n) == 0)
++            return Py_NewRef(name);
++    }
++    return NULL;
++}
++
+ static void
+ expat_start_handler(void *op, const XML_Char *tag_in,
+                     const XML_Char **attrib_in)
+@@ -3404,14 +3426,25 @@
+         return; /* parser will look for errors */
+ 
+     /* attributes */
+-    if (attrib_in[0]) {
++    if (attrib_in[0] && (!self->attribute_names ||
++                         PyTuple_GET_SIZE(self->attribute_names))) {
+         attrib = PyDict_New();
+         if (!attrib) {
+             Py_DECREF(tag);
+             return;
+         }
+         while (attrib_in[0] && attrib_in[1]) {
+-            PyObject *key = makeuniversal(self, attrib_in[0]);
++            PyObject *key;
++            if (self->attribute_names) {
++                key = selected_attribute(self->attribute_names, attrib_in[0]);
++                if (key == NULL && !PyErr_Occurred()) {
++                    attrib_in += 2;
++                    continue;
++                }
++            }
++            else {
++                key = makeuniversal(self, attrib_in[0]);
++            }
+             if (key == NULL) {
+                 Py_DECREF(attrib);
+                 Py_DECREF(tag);
+@@ -3432,6 +3465,15 @@
+                 Py_DECREF(tag);
+                 return;
+             }
++#ifndef WEAVE_EXHAUSTIVE
++            /* Expat has validated the complete start tag, including duplicate
++               expanded names. Once all requested names are present no later
++               attribute can change the result. Repeated selectors merely
++               prevent this shortcut. */
++            if (self->attribute_names &&
++                PyDict_GET_SIZE(attrib) == PyTuple_GET_SIZE(self->attribute_names))
++                break;
++#endif
+             attrib_in += 2;
+         }
+     } else {
+@@ -3773,6 +3815,7 @@
+     XMLParserObject *self = (XMLParserObject *)type->tp_alloc(type, 0);
+     if (self) {
+         self->parser = NULL;
++        self->attribute_names = NULL;
+         self->target = self->entity = self->names = NULL;
+         self->handle_start_ns = self->handle_end_ns = NULL;
+         self->handle_start = self->handle_data = self->handle_end = NULL;
+@@ -3823,6 +3866,7 @@
+                                      const char *encoding)
+ /*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
+ {
++    Py_CLEAR(self->attribute_names);
+     self->omit_end_names = 0;
+     self->entity = PyDict_New();
+     if (!self->entity)
+@@ -3968,6 +4012,7 @@
+     Py_VISIT(self->target);
+     Py_VISIT(self->entity);
+     Py_VISIT(self->names);
++    Py_VISIT(self->attribute_names);
+ 
+     return 0;
+ }
+@@ -4004,6 +4049,7 @@
+     Py_CLEAR(self->target);
+     Py_CLEAR(self->entity);
+     Py_CLEAR(self->names);
++    Py_CLEAR(self->attribute_names);
+ 
+     return 0;
+ }
+@@ -4551,7 +4597,31 @@
+     Py_RETURN_NONE;
+ }
+ 
++static PyObject *
++xmlparser_select_attributes(XMLParserObject *self, PyObject *names)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    if (!PyTuple_CheckExact(names)) {
++        PyErr_SetString(PyExc_TypeError, "expected a tuple of attribute names");
++        return NULL;
++    }
++    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i++) {
++        PyObject *name = PyTuple_GET_ITEM(names, i);
++        if (!PyUnicode_CheckExact(name)) {
++            PyErr_SetString(PyExc_TypeError, "expected exact str attribute names");
++            return NULL;
++        }
++        if (!PyUnicode_AsUTF8(name))
++            return NULL;
++    }
++    Py_XSETREF(self->attribute_names, Py_NewRef(names));
++    Py_RETURN_NONE;
++}
++
+ static PyMethodDef xmlparser_methods[] = {
++    {"_select_attributes", (PyCFunction)xmlparser_select_attributes, METH_O,
++     "Only realize the listed attributes on this parser's start events."},
+     {"_omit_end_names", (PyCFunction)xmlparser_omit_end_names, METH_NOARGS,
+      "Pass None to this target's end method instead of resolving the tag."},
+     _ELEMENTTREE_XMLPARSER_FEED_METHODDEF
+--- a/weave.py
++++ b/weave.py
+@@ -97,6 +97,12 @@
+             # Stock ElementTree can still supply the ordinary name.
+             if hasattr(parser, '_omit_end_names'):
+                 parser._omit_end_names()
++            if hasattr(parser, '_select_attributes'):
++                try:
++                    parser._select_attributes(() if children else keys)
++                except UnicodeEncodeError:
++                    # Preserve normal lookup behavior for surrogate selectors.
++                    pass
+             value = ET.fromstring(text, parser=parser)
+             if value is not NotImplemented:
+                 return value

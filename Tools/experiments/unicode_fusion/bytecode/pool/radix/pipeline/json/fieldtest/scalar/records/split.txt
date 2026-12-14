@@ -1,0 +1,2 @@
+bench starlette rows4 rows64 late early anytree simple jsonpickle mixed wide unicode escaped distinct rows2 rows2049 jsonpatch empty geojson python_json_logger
+repeat empty jsonpatch simple rows2 early distinct starlette

@@ -8,6 +8,9 @@ done
 patch -s -d "$dest" -p0 <scaled_ratio.patch
 if [[ ${PROGRESSIVE:-0} == 1 ]]; then
     patch -s -d "$dest" -p0 <progressive_ratio.patch
+    if [[ ${GRAPH:-0} == 1 ]]; then
+        patch -s -d "$dest" -p0 <graph.patch
+    fi
     if [[ ${ALGEBRA:-0} == 1 ]]; then
         patch -s -d "$dest" -p0 <algebra.patch
     fi

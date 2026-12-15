@@ -1,0 +1,97 @@
+--- native_decimal.c
++++ native_decimal.c
+@@ -250,18 +250,34 @@
+     return answer;
+ }
+ 
++enum { SAVE = 128, REUSE = 9, MAX_SAVED = 32 };
++typedef struct {
++    int count;
++    Number values[MAX_SAVED];
++} Saved;
++
+ enum { INVALID = -1, ERROR = -2 };
+ 
+ /* Compile two loops from a single definition. Only the continuation
+  * inspects operand denominators. A nonnegative return is the next pc. */
+ static inline __attribute__((always_inline)) int
+ execute(int ratios, const unsigned char *code, int size, int pc,
+-        PyObject *row, PyObject *keys, Number *stack, int *depth)
++        PyObject *row, PyObject *keys, Number *stack, int *depth, Saved *saved)
+ {
+     int top = *depth;
+     PyObject *key;
+     for (; pc < size/2; pc++) {
+         int op = code[2*pc], arg = code[2*pc+1];
++        int save = op & SAVE;
++        op &= ~SAVE;
++        if (op >= REUSE) {
++            int slot = op - REUSE;
++            if (save || slot >= saved->count || pc+arg >= size/2) return INVALID;
++            stack[top++] = saved->values[slot];
++            pc += arg;
++            continue;
++        }
++        int status = 1;
+         if (op == LOAD) {
+             if (arg >= PyTuple_GET_SIZE(keys)) return INVALID;
+             key = PyTuple_GET_ITEM(keys, arg);
+@@ -277,17 +293,22 @@
+         else {
+             if (top < 2 || op > DIV || arg) return INVALID;
+             Number a = stack[top-2], b = stack[top-1];
+-            int status;
+             if (ratios && (a.denominator != 1 || b.denominator != 1))
+                 status = ratio_op(op, a, b, &stack[top-2]);
+             else
+                 status = binary(op, a, b, &stack[top-2]);
+             if (!status) break;
+             top--;
+-            if (!ratios && status == ENTER_RATIO) {
+-                *depth = top;
+-                return pc + 1;
+-            }
++        }
++        /* Save only successful operations, including the one causing a
++         * transition. Both loops share these slots for exactly one row. */
++        if (save) {
++            if (saved->count == MAX_SAVED) return INVALID;
++            saved->values[saved->count++] = stack[top-1];
++        }
++        if (!ratios && status == ENTER_RATIO) {
++            *depth = top;
++            return pc + 1;
+         }
+     }
+     *depth = top;
+@@ -296,9 +317,9 @@
+ 
+ static __attribute__((noinline)) int
+ continue_ratios(const unsigned char *code, int size, int pc,
+-                PyObject *row, PyObject *keys, Number *stack, int *depth)
++                PyObject *row, PyObject *keys, Number *stack, int *depth, Saved *saved)
+ {
+-    return execute(1, code, size, pc, row, keys, stack, depth);
++    return execute(1, code, size, pc, row, keys, stack, depth, saved);
+ }
+ 
+ static PyObject *
+@@ -323,14 +344,16 @@
+     if (!size || size % 2 || size > MAX_WORDS*2) goto invalid;
+     const unsigned char *code = (const unsigned char *)PyBytes_AS_STRING(words);
+     Number stack[MAX_WORDS];
++    Saved saved;
++    saved.count = 0;
+     int top = 0, pc = 0;
+-    pc = execute(0, code, size, 0, row, keys, stack, &top);
++    pc = execute(0, code, size, 0, row, keys, stack, &top, &saved);
+ #ifdef WEAVE_HANDOFF_AUDIT
+     if (probe && pc >= 0 && top && stack[top-1].denominator != 1)
+         return Py_BuildValue("(siii)", "handoff", pc, top, (int)stack[top-1].denominator);
+ #endif
+     if (pc >= 0 && pc < size/2 && top && stack[top-1].denominator != 1)
+-        pc = continue_ratios(code, size, pc, row, keys, stack, &top);
++        pc = continue_ratios(code, size, pc, row, keys, stack, &top, &saved);
+     if (pc == INVALID) goto invalid;
+     if (pc == ERROR) return NULL;
+     if (pc != size/2) {

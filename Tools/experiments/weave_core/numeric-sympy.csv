@@ -1,0 +1,5 @@
+case,exact_verified,binary64_differs,exact_us,binary64_us
+root,True,True,260.28,242.63
+integral,True,True,3308.35,34.47
+determinant,True,True,57.41,43.26
+factor,True,True,1112.24,371.82

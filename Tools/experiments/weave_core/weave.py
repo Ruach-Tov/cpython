@@ -145,8 +145,18 @@ def compile(expression, *, label='total'):
     return Core(optimize(projection))
 
 
+def compile_numeric(expression, *, destination='str', policy=None):
+    """Compile a closed numeric expression under an explicit rounding policy."""
+    from numeric_plan import compile_numeric as build
+    return build(expression, destination=destination, policy=policy)
+
+
 def explain(binding):
     """Disassemble actual compiled words without reading user data."""
+    if not isinstance(binding, (Core, Binding)):
+        from numeric_plan import Numeric
+        if isinstance(binding, Numeric):
+            return binding.explain()
     p = binding.projection.plan
     proof = binding.proof
     fields = [key for key, in p.paths]

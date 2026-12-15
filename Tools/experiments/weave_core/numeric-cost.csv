@@ -1,0 +1,16 @@
+expression,destination,policy,ns_per_row
+str(float(x)),str,python,1454
+str(float(x)),str,preserve,1448
+str(float(x)),str,exact,6770
+float(x),json,python,3119
+float(x),json,preserve,2291
+float(x),json,exact,7735
+float(x),csv,python,2800
+float(x),csv,preserve,2701
+float(x),csv,exact,9438
+float(x),float32,python,1435
+float(x),float32,preserve,7367
+float(x),float32,exact,6558
+float(x)+float(y),str,python,2131
+float(x)+float(y),str,preserve,2102
+float(x)+float(y),str,exact,12253

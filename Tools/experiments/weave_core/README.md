@@ -1,6 +1,8 @@
 # Weave Core
 
-[Prover v2](PROVER.md) connects field validation, integer arithmetic and text output.
+[Numeric preservation](NUMERIC.md) adds opt-in rounding policies for compiled numeric expressions.
+
+[Prover v3](PROVER.md) connects field validation, integer arithmetic and text output.
 
 [Arithmetic continuations](PROGRESS.md) preserve completed rows, live operands
 and output buffers when signed 64-bit arithmetic overflows.

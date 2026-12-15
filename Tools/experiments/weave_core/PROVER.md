@@ -1,4 +1,4 @@
-# Weave Prover v2
+# Weave Prover v3
 
 An integer can disappear from a calculation while the obligation to read it
 survives. Weave Core now distinguishes **validation demand** from **value

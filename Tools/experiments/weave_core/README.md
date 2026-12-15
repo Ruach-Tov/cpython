@@ -1,5 +1,7 @@
 # Weave Core
 
+[Three-way scheduling](TIERS.md) selects direct execution, fused inputs or a proved rewrite for a batch.
+
 [Fused operands](OPERANDS.md) reuses the numbers produced by domain validation.
 
 [Dynamic search costs](COST.md) measures when a batch can amortize equality saturation.

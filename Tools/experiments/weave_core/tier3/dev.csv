@@ -1,0 +1,13 @@
+case,n,tier,accepted,spills,direct_us,fused_us,search_us,prior_us,selector_us,vs_direct,vs_prior,best_fixed_over_selector
+cubic,512,fused,8,0,201,187,4657,253,219,0.897,1.167,0.856
+cubic,32,direct,0,0,56,58,4285,70,62,0.897,1.13,0.896
+cubic,8192,fused,16,0,2164,1916,6049,2511,1944,1.141,1.327,0.986
+cubic,262144,rewrite,16,0,74836,68056,67166,87393,65928,1.138,1.315,1.019
+miss,8192,direct,0,0,2174,2988,7751,2751,2363,1.02,1.154,0.92
+exp3 times 6,512,fused,8,0,155,141,4170,191,173,0.899,1.183,0.819
+determinant,512,rewrite,8,8,9366,9245,959,1418,920,10.072,1.582,1.043
+mortgage times d^2,512,fused,8,0,239,208,6566,257,218,1.065,1.211,0.957
+quadratic Bezier times 10000,512,fused,8,0,208,185,3685,238,214,0.953,1.126,0.866
+Gaussian row,512,rewrite,8,8,18767,18685,4221,5721,4359,4.414,1.329,0.968
+regression numerator,512,fused,8,0,324,275,20905,382,367,0.852,1.155,0.749
+SymPy expansion,512,rewrite,8,8,16225,15704,3030,3977,2902,5.858,1.426,1.044

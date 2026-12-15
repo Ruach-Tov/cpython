@@ -1,0 +1,9 @@
+case,n,tier,accepted,spills,direct_us,fused_us,search_us,prior_us,selector_us,vs_direct,vs_prior,best_fixed_over_selector
+tiny,24,direct,0,0,19,24,298,25,25,0.868,1.149,0.764
+calibration,8192,fused,16,0,1411,1091,1407,1549,1080,1.274,1.416,1.01
+format drift,8192,direct,4,0,1318,1602,1826,1744,1408,0.975,1.229,0.936
+residual,1024,rewrite,16,16,18880,18251,1039,1616,907,20.443,1.747,1.146
+front burst,1024,direct,16,1,971,945,833,1141,998,0.967,1.144,0.835
+late burst,1024,rewrite,16,6,8083,7648,891,1969,911,9.019,2.115,0.979
+rare,1024,direct,16,1,997,943,880,1246,986,1.007,1.249,0.893
+bilinear,16384,fused,16,0,6902,6182,12269,7704,6378,1.139,1.259,0.969

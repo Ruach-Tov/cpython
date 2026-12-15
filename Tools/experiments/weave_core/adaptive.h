@@ -50,6 +50,8 @@ adaptive(PyObject *self, PyObject *row)
     return evaluate(self,h->disabled ? NULL : h,PyTuple_GET_ITEM(self,0),row,PyTuple_GET_ITEM(self,4),tried);
 }
 
+#include "fused.h"
+
 static PyMethodDef invoke = {"adaptive",adaptive,METH_O,NULL};
 
 static PyObject *
@@ -74,11 +76,18 @@ make(PyObject *module, PyObject *args)
     int burst;
     if (!PyArg_ParseTuple(args,"OOOOOOi",&a,&b,&keys,&bounds,&first,&second,&burst))
         return NULL;
-    if (burst< -4 || !PyTuple_CheckExact(keys) || !PyBytes_CheckExact(bounds) ||
+    if (burst< -6 || !PyTuple_CheckExact(keys) || !PyBytes_CheckExact(bounds) ||
         PyTuple_GET_SIZE(keys)>16 || PyBytes_GET_SIZE(bounds)!=25*PyTuple_GET_SIZE(keys))
         goto invalid;
     for (Py_ssize_t i=0;i<PyTuple_GET_SIZE(keys);i++) {
         if (!PyUnicode_CheckExact(PyTuple_GET_ITEM(keys,i))) goto invalid;
+    }
+    if (burst == -5 || burst == -6) {
+#ifdef Py_GIL_DISABLED
+        goto invalid;
+#endif
+        if (!valid_fused_spec(second,keys)) goto invalid;
+        return burst == -5 ? bind_fused(args,keys) : PyCFunction_New(&fused_call,args);
     }
     History *h = PyMem_Calloc(1,sizeof(*h));
     if (!h) return PyErr_NoMemory();

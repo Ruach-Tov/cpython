@@ -5,7 +5,7 @@
 #include <string.h>
 
 static int
-accepts(PyObject *text, const char *data)
+read_bound(PyObject *text, const char *data, int64_t *value, int *negative)
 {
     if (!PyUnicode_CheckExact(text) || !PyUnicode_IS_ASCII(text)) return 0;
     Py_ssize_t size = PyUnicode_GET_LENGTH(text);
@@ -27,7 +27,17 @@ accepts(PyObject *text, const char *data)
     memcpy(&step,data+16,8);
     int64_t v = n > INT64_MAX ? INT64_MIN : (neg ? -(int64_t)n : (int64_t)n);
     if (v<lo || v>hi || !step) return 0;
+    *value = v;
+    *negative = neg;
     return step==1 || ((uint64_t)v-(uint64_t)lo)%step==0;
+}
+
+static int
+accepts(PyObject *text, const char *data)
+{
+    int64_t value;
+    int negative;
+    return read_bound(text,data,&value,&negative);
 }
 
 /* Return a validated snapshot, or NULL with no error on a miss. */

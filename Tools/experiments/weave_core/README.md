@@ -1,5 +1,7 @@
 # Weave Core
 
+[Fused operands](OPERANDS.md) reuses the numbers produced by domain validation.
+
 [Dynamic search costs](COST.md) measures when a batch can amortize equality saturation.
 
 [Bounded equality saturation](EGRAPH.md) explores polynomial forms and measures search amortization.

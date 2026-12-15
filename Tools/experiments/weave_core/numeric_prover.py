@@ -176,10 +176,12 @@ class Choice:
 
     def bind(self, *, burst=None):
         """Bind once. None guards every row, 0 only on promotion,
-        "auto" adapts. Positive values set a fixed early-check count.
+        "fused" forces a proved native candidate with validated operands.
+        "two_pass" keeps dictionary lookup as a control. "auto" adapts. Positive values set a fixed early-check count.
         Controls -1 and -3 force direct original and direct guarded calls.
         """
-        if not self.selected:
+        if not self.selected and not (burst in ("fused","two_pass") and self.safe
+                                      and self.after[-1].status==NATIVE):
             return self.original
         import struct
         import _numeric_guard
@@ -189,6 +191,14 @@ class Choice:
                           for _,d in self.guards)
         if burst is not None:
             import _numeric_adaptive
+            if burst in ("fused","two_pass"):
+                words,names,sink = self.candidate.native_spec
+                code = bytearray(words)
+                for pc in range(0,len(code),2):
+                    if code[pc] & 127 == 0:
+                        code[pc+1] = keys.index(names[code[pc+1]])
+                return _numeric_adaptive.make(self.original,self.candidate,keys,bounds,
+                    self.original.native_spec,(bytes(code),keys,sink),-5 if burst=="fused" else -6)
             if burst == "auto":
                 burst = -2
             return _numeric_adaptive.make(self.original,self.candidate,keys,bounds,

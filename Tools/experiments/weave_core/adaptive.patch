@@ -1,7 +1,50 @@
 --- native_decimal.c
 +++ native_decimal.c
-@@ -322,15 +322,16 @@
-     return execute(1, code, size, pc, row, keys, stack, depth, saved);
+@@ -262,7 +262,8 @@
+  * inspects operand denominators. A nonnegative return is the next pc. */
+ static inline __attribute__((always_inline)) int
+ execute(int ratios, const unsigned char *code, int size, int pc,
+-        PyObject *row, PyObject *keys, Number *stack, int *depth, Saved *saved)
++        PyObject *row, PyObject *keys, Number *stack, int *depth, Saved *saved,
++        const Number *inputs)
+ {
+     int top = *depth;
+     PyObject *key;
+@@ -280,15 +281,20 @@
+         int status = 1;
+         if (op == LOAD) {
+             if (arg >= PyTuple_GET_SIZE(keys)) return INVALID;
+-            key = PyTuple_GET_ITEM(keys, arg);
+-            if (!PyUnicode_CheckExact(key)) return INVALID;
+-            PyObject *v = PyDict_GetItemWithError(row, key);
+-            if (!v) {
+-                if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, key);
+-                return ERROR;
++            if (inputs) {
++                stack[top++] = inputs[arg];
++            }
++            else {
++                key = PyTuple_GET_ITEM(keys, arg);
++                if (!PyUnicode_CheckExact(key)) return INVALID;
++                PyObject *v = PyDict_GetItemWithError(row, key);
++                if (!v) {
++                    if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, key);
++                    return ERROR;
++                }
++                if (!parse(v, &stack[top])) break;
++                top++;
+             }
+-            if (!parse(v, &stack[top])) break;
+-            top++;
+         }
+         else {
+             if (top < 2 || op > DIV || arg) return INVALID;
+@@ -319,18 +325,19 @@
+ continue_ratios(const unsigned char *code, int size, int pc,
+                 PyObject *row, PyObject *keys, Number *stack, int *depth, Saved *saved)
+ {
+-    return execute(1, code, size, pc, row, keys, stack, depth, saved);
++    return execute(1, code, size, pc, row, keys, stack, depth, saved, NULL);
  }
  
 +#include "adaptive.h"
@@ -22,7 +65,16 @@
      if (!PyDict_CheckExact(row) || !PyBytes_CheckExact(words) ||
          !PyTuple_CheckExact(keys) || !PyLong_CheckExact(kind)) goto invalid;
      long sink = PyLong_AsLong(kind);
-@@ -357,10 +358,34 @@
+@@ -347,7 +354,7 @@
+     Saved saved;
+     saved.count = 0;
+     int top = 0, pc = 0;
+-    pc = execute(0, code, size, 0, row, keys, stack, &top, &saved);
++    pc = execute(0, code, size, 0, row, keys, stack, &top, &saved, NULL);
+ #ifdef WEAVE_HANDOFF_AUDIT
+     if (probe && pc >= 0 && top && stack[top-1].denominator != 1)
+         return Py_BuildValue("(siii)", "handoff", pc, top, (int)stack[top-1].denominator);
+@@ -357,10 +364,34 @@
      if (pc == INVALID) goto invalid;
      if (pc == ERROR) return NULL;
      if (pc != size/2) {
@@ -58,7 +110,7 @@
      Number result = stack[0];
      int finish = sink == RATIONAL ||
          (sink == BINARY32 && (result.exponent < -18 || result.exponent > 18));
-@@ -384,14 +409,15 @@
+@@ -384,14 +415,15 @@
  }
  
  static PyMethodDef methods[] = {

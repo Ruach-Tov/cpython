@@ -1,0 +1,5 @@
+kernel,original_ns,direct_ns,candidate_ns,guarded_ns
+cubic,398,285,255,400
+exp3 times 6,310,205,188,305
+mortgage times d^2,393,307,285,420
+quadratic Bezier times 10000,372,285,276,433

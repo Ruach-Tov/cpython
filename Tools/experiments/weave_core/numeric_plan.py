@@ -13,6 +13,30 @@ import operator
 import re
 import sys
 
+try:
+    import _weave_decimal
+except ModuleNotFoundError as exc:
+    if exc.name != '_weave_decimal':
+        raise
+    _weave_decimal = None
+
+# Match native_decimal.c. Each word is one opcode and one operand byte.
+NATIVE_OPS = ('FLOAT', 'ADD', 'SUB', 'MUL', 'DIV')
+NATIVE_SINKS = {'str': 0, 'json': 0, 'csv': 1, 'float32': 2, 'float64': 3, 'rational': 4}
+
+
+def lower(code, policy, destination):
+    if _weave_decimal is None or not (policy == 'exact' or
+            (policy == 'preserve' and len(code) == 1 and destination == 'float32')):
+        return None
+    slots = {}
+    words = bytearray()
+    for op, key in code:
+        arg = slots.setdefault(key, len(slots)) if op == 'FLOAT' else 0
+        words.extend((NATIVE_OPS.index(op), arg))
+    return bytes(words), tuple(slots), NATIVE_SINKS[destination]
+
+
 POLICIES = ('python', 'preserve', 'exact', 'diagnose')
 SINKS = ('str', 'csv', 'json', 'float32', 'float64', 'rational')
 OPS = {ast.Add: 'ADD', ast.Sub: 'SUB', ast.Mult: 'MUL', ast.Div: 'DIV'}
@@ -149,13 +173,26 @@ class Numeric:
     policy: str
     destination: str
     demand: Demand
+    native_spec: tuple | None = None
 
     def explain(self):
         return '\n'.join([f'Numeric policy  {self.policy}', *(
             f'  {i:02}  {op} {key}'.rstrip() for i,(op,key) in enumerate(self.code)),
+            'Engine  '+('native decimal with rational continuation' if self.native_spec else 'Python'),
             'Demand  '+self.demand.name, 'Destination  '+self.destination])
 
     def __call__(self, row):
+        if self.native_spec is not None:
+            return _weave_decimal.run(self, row, self.native_spec, False)
+        return self.reference(row)
+
+    def probe(self, row):
+        """Describe the native prefix only. Use __call__ for full validation."""
+        if self.native_spec is None:
+            return 'reference', 0, 0
+        return _weave_decimal.run(self, row, self.native_spec, True)
+
+    def reference(self, row):
         if type(row) is not dict or any(type(k) is not str for k in row):
             raise TypeError('expected an exact dict with exact str keys')
         policy, sink = self.policy, self.destination
@@ -210,10 +247,18 @@ class Numeric:
             stack.append(v)
         return python_result(stack[0], self.destination)
 
-    def _exact(self, row):
+    def _resume(self, row, pc, live):
+        if self.policy == 'preserve' and pc == 0:
+            return self.reference(row)  # Includes NaN/infinity spellings.
+        stack = [(Fraction(c * 10**max(e, 0), 10**max(-e, 0)), bool(negative))
+                 for c, e, negative in live]
+        return self._exact(row, pc, stack)
+
+    def _exact(self, row, pc=0, stack=None):
         # A separate sign bit retains negative zero through exact arithmetic.
-        stack = []
-        for op, key in self.code:
+        if stack is None:
+            stack = []
+        for op, key in self.code[pc:]:
             if op == 'FLOAT':
                 text = field(row, key)
                 token = decimal_token(text)
@@ -285,4 +330,4 @@ def compile_numeric(expression, *, destination='str', policy=None):
         demand = KEEP_TEXT
     elif policy == 'diagnose':
         demand |= Demand.SPELLING
-    return Numeric(tuple(code), policy, destination, demand)
+    return Numeric(tuple(code), policy, destination, demand, lower(code, policy, destination))

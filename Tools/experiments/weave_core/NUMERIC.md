@@ -4,7 +4,8 @@ The experimental compiler accepts a closed expression over exact string
 fields in an exact dictionary with exact string keys. It emits a postfix
 program for FLOAT, ADD, SUB, MUL and DIV. An optional outer str selects
 the normal text form when using the default destination. No expression
-source is executed. This Python reference interpreter is separate from
+source is executed. Eligible plans use the [native decimal engine](DECIMAL.md). The Python
+reference interpreter handles promotion. Both remain separate from
 the native integer interpreter. Existing integer plans are unchanged.
 
 After the [Core build](README.md), run in this directory with W set to the
@@ -88,7 +89,7 @@ The faster integral therefore does less symbolic work.
 
 [Policy timings](numeric-cost.csv) are warm medians over nine 1,024-row
 batches after three warmups, rotating order. They measure process CPU time
-per row inside this reference runner, excluding compilation. They do not
+per row inside the original reference runner, excluding compilation. They do not
 compare with standalone Python. The decimal transport paths avoid binary
 conversion. The exact reference arithmetic and direct binary32 rounding
 can be considerably more expensive. No energy or application claims follow.

@@ -1,5 +1,7 @@
 # Weave Core
 
+[Native exact decimals](DECIMAL.md) keep short decimal arithmetic in machine integers and resume with rationals when needed.
+
 [Validation demand](VALIDATION.md) carries field obligations back to the four input readers.
 
 [Numeric preservation](NUMERIC.md) adds opt-in rounding policies for compiled numeric expressions.

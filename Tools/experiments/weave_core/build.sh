@@ -18,3 +18,8 @@ cc "${flags[@]}" -I"$m/output" -I"$m/arrays" -DKEY_MODE=5 \
 ln -sf _unified.so "$dest/_json.so"
 cc "${flags[@]}" -I"$tree/Modules/expat" ${EXTRA_FLAGS:-} "$dest/parser.c" -o "$dest/_elementtree.so"
 cp "$m/output/transduce.py" "$m/arrays/arrays.py" "$dest/"
+if cc -dM -E - </dev/null | grep -q __SIZEOF_INT128__; then
+    cc "${flags[@]}" ${EXTRA_FLAGS:-} native_decimal.c -o "$dest/_weave_decimal.so"
+else
+    rm -f "$dest/_weave_decimal.so"
+fi

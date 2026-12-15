@@ -8,6 +8,9 @@ done
 patch -s -d "$dest" -p0 <scaled_ratio.patch
 if [[ ${PROGRESSIVE:-0} == 1 ]]; then
     patch -s -d "$dest" -p0 <progressive_ratio.patch
+    if [[ ${ALGEBRA:-0} == 1 ]]; then
+        patch -s -d "$dest" -p0 <algebra.patch
+    fi
 fi
 cc -O2 -Wall -Werror -shared -fPIC -I. -I"$tree" -I"$tree/Include" \
     ${EXTRA_FLAGS:-} "$dest/native_decimal.c" -o "$dest/_weave_decimal.so"

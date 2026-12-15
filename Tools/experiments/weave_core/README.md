@@ -1,5 +1,7 @@
 # Weave Core
 
+[Guarded algebra](ALGEBRA.md) eliminates exact arithmetic while retaining field validation and zero checks.
+
 [Progressive division](HANDOFF.md) enters scaled-ratio execution only when a residual denominator survives.
 
 [Variable radix and scaled ratios](RATIO.md) explore exact nonterminating division in a 16-byte slot.

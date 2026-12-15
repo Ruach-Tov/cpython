@@ -1,0 +1,13 @@
+case,original_ns,simplified_ns,ratio,min_cpu,max_cpu
+thirds JSON,273,212,1.318,1.242,1.517
+thirds binary32,257,195,1.401,1.281,1.516
+terminating,248,199,1.23,1.19,1.263
+large prime,9084,204,43.931,42.627,44.103
+multiply divide,233,192,1.205,1.189,1.24
+sum difference,237,193,1.21,1.199,1.279
+self ratio,211,183,1.141,1.126,1.181
+self difference,205,182,1.124,1.118,1.234
+ratio prefix,495,444,1.142,1.099,1.15
+two cancellations,312,209,1.471,1.42,1.521
+fallback,10384,10445,0.997,0.985,1.05
+invoice control,234,242,0.965,0.941,1.026

@@ -1,0 +1,41 @@
+--- native_decimal.c
++++ native_decimal.c
+@@ -14,7 +14,7 @@
+ 
+ _Static_assert(sizeof(Number) == 16, "unexpected decimal layout");
+ 
+-enum { LOAD, ADD, SUB, MUL, DIV };
++enum { LOAD, ADD, SUB, MUL, DIV, KEEP_NONZERO, KEEP_SUM, SELF_ONE, SELF_ZERO };
+ enum { TEXT, CSV, BINARY32, BINARY64, RATIONAL, JSON };
+ enum { LIMIT = 512, MAX_WORDS = 256 };
+ 
+@@ -274,6 +274,29 @@
+             if (!parse(v, &stack[top])) break;
+             top++;
+         }
++        else if (op >= KEEP_NONZERO) {
++            /* The compiler proved identical field slots. Exact dict/str
++             * loads cannot call Python in this GIL-held loop. Native
++             * operands use <= 512 decimal places and 64-bit coefficients,
++             * so a single skipped binary op cannot hit the 32768-bit cap.
++             * Retain the original pc and stack on zero-divisor exits. */
++            if (arg || op > SELF_ZERO) return INVALID;
++            if (op == KEEP_NONZERO || op == KEEP_SUM) {
++                if (top < 2 || pc+2 >= size/2) return INVALID;
++                if (op == KEEP_NONZERO && !stack[top-1].coefficient) break;
++                top--;
++                /* Additive cancellation always leaves a positive zero. */
++                if (op == KEEP_SUM && !stack[top-1].coefficient)
++                    stack[top-1].negative = 0;
++                pc += 2;
++            }
++            else {
++                if (!top || pc+1 >= size/2) return INVALID;
++                if (op == SELF_ONE && !stack[top-1].coefficient) break;
++                stack[top-1] = (Number){op == SELF_ONE, 0, 0, 1};
++                pc++;
++            }
++        }
+         else {
+             if (top < 2 || op > DIV || arg) return INVALID;
+             Number a = stack[top-2], b = stack[top-1];

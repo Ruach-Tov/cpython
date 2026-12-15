@@ -1,0 +1,6 @@
+case,stop,rounds,nodes,classes,old_selected,new_selected,search_us,original_ns,old_ns,new_ns,vs_original,min_cpu,max_cpu,vs_old,first_candidate,selected
+cubic,fixed point,6,134,29,False,False,4394,359,360,356,0.999,0.911,1.01,1.017,((((((float(a)*float(x))+float(b))*float(x))+float(c))*float(x))+float(d)),
+exp3 times 6,fixed point,7,110,24,False,False,4011,308,315,320,0.96,0.871,1.003,0.989,(((((float(h)+float(x))*float(x))+float(s))*float(x))+float(s)),
+determinant,fixed point,6,26,11,False,True,704,18584,18410,390,46.99,44.207,49.295,48.042,(((float(b)*float(m))+float(c))*float(a)),(((float(b)*float(m))+float(c))*float(a))
+mortgage times d^2,fixed point,7,202,35,False,False,7019,457,459,455,0.95,0.863,1.09,1.026,(((((float(d)+float(r))*float(d))*float(m))*float(q))+((float(p)*float(r))*float(r))),
+quadratic Bezier times 10000,fixed point,6,102,29,False,False,3850,392,386,388,0.993,0.955,1.063,0.983,(((((float(b)*float(h))*float(t))+(float(a)*float(u)))*float(u))+((float(c)*float(t))*float(t))),

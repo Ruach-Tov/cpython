@@ -108,13 +108,15 @@ class Report:
     selected: str = ''
 
 
-def search(source, domains, *, destination='str', limit=512):
+def search(source, domains, *, destination='str', limit=512, skip_native=False):
     original = graph.compile_numeric(source,policy='exact',destination=destination)
     fallback = Report(original,'unsupported')
     if not 1<=limit<=512 or len(original.code)>31:
         return fallback
     try:
-        analyze(original,domains)
+        _,facts = analyze(original,domains)
+        if skip_native and facts[-1].status==NATIVE:
+            return Report(original,"already native")
         g = Search(limit)
         root,n,reason = g.close(graph.Graph.build(original.code))
         terms = extract(g,root,domains)

@@ -1,0 +1,4 @@
+case,stop,rounds,nodes,classes,old_selected,new_selected,search_us,original_ns,old_ns,new_ns,vs_original,min_cpu,max_cpu,vs_old,first_candidate,selected
+Gaussian row,fixed point,7,117,31,False,True,3943,37373,37621,551,65.441,64.729,67.288,65.356,((((float(c)+float(e))*float(a))*float(m))+((float(b)+float(d))*float(p))),((((float(c)+float(e))*float(a))*float(m))+((float(b)+float(d))*float(p)))
+regression numerator,e-node budget,4,512,191,False,False,21270,498,496,494,1.01,1.0,1.025,1.022,(((((float(a)*float(x))+(float(b)*float(y)))+(float(c)*float(z)))*float(n))+((((float(a)+float(b))+float(c))*((float(x)+float(y))+float(z)))*float(m))),
+SymPy expansion,fixed point,7,86,21,False,True,2712,29263,29392,392,75.47,73.379,76.002,75.106,((float(a)+float(b))*(float(x)+float(y))),((float(a)+float(b))*(float(x)+float(y)))

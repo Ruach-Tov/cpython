@@ -1,5 +1,7 @@
 # Weave Core
 
+[Bounded equality saturation](EGRAPH.md) explores polynomial forms and measures search amortization.
+
 [Adaptive execution](ADAPTIVE.md) checks a proved alternative when the original plan needs to promote.
 
 [Numeric prover](NUMERIC_PROVER.md) selects guarded exact arithmetic plans using signed zero and decimal divisibility.

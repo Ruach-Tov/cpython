@@ -12,6 +12,7 @@ from verify_decimal import outcome
 def run():
     for name,source,domains,rows,_ in fixtures(False):
         r = search(source,domains)
+        assert search(source,domains,skip_native=True).selected==r.selected
         assert r.candidates and r.nodes<=512 and r.rounds<=8
         assert search(source,domains).candidates==r.candidates
         if name=='cubic':

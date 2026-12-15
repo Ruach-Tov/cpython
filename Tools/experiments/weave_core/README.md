@@ -1,5 +1,7 @@
 # Weave Core
 
+[Dynamic search costs](COST.md) measures when a batch can amortize equality saturation.
+
 [Bounded equality saturation](EGRAPH.md) explores polynomial forms and measures search amortization.
 
 [Adaptive execution](ADAPTIVE.md) checks a proved alternative when the original plan needs to promote.

@@ -27,7 +27,7 @@ def main(held):
     with open(('stream' if held else 'kernel')+'-cost-pairs.csv','w') as fp:
         writer = csv.writer(fp,lineterminator='\n')
         writer.writerow(['case','size','cpu','trial','plain_ns','direct_ns','eager_ns','dynamic_ns',
-                         'reason','observed','eligible','misses','forecast_ns','budget_ns','search_ns'])
+                         'reason','observed','eligible','misses','forecast_ns','budget_ns','search_ns','probes','vetoes'])
         for name,s,d,rows in cases(held):
             def plain():
                 return list(map(graph.compile_numeric(s,policy='exact'),rows))
@@ -40,7 +40,8 @@ def main(held):
                 r = search(s,d,skip_native=True)
                 return list(map(r.plan.bind(burst='auto') if r.selected else r.plan,rows))
 
-            plans = [plain,direct,eager,lambda:batch(s,d,rows,report=notes)]
+            plans = [plain,direct,eager,lambda:batch(s,d,rows,report=notes,cautious='--initial' not in sys.argv,
+                            lookahead=not {'--initial','--cautious'}.intersection(sys.argv))]
             expected = plain()
             times,notes = [],[]
             for cpu in cpus:
@@ -54,7 +55,7 @@ def main(held):
                         ns[k] = thread_time_ns()-start
                         assert result==expected
                     times.append(ns)
-                    writer.writerow([name,len(rows),cpu,j,*ns,*list(vars(notes[-1]).values())[:-1]])
+                    writer.writerow([name,len(rows),cpu,j,*ns,*(v for k,v in vars(notes[-1]).items() if k!='selected')])
             print(name,len(rows),*[round(median(x)/1000) for x in zip(*times)],
                   *[round(median(t[i]/t[-1] for t in times),3) for i in range(3)],
                   sum(n.reason=='selected' for n in notes),sum(n.reason=='declined' for n in notes),

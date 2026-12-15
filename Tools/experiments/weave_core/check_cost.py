@@ -32,6 +32,18 @@ def run():
             with patch('cost_plan.thread_time_ns',side_effect=range(0,1000*interval,interval)):
                 assert batch(s,d,rows,report=note)==list(map(p,rows))
             assert note[0].reason==reason
+        # A late sample must never invoke user code or change the first exception.
+        class Trap(dict):
+            def get(self, *args):
+                raise AssertionError("untrusted mapping lookup")
+        future = rows[:16]+[Trap(r) for r in rows[16:]]
+        future[16] = {}
+        with patch("cost_plan.thread_time_ns",side_effect=range(0,100000000,200000)):
+            assert outcome(lambda x:batch(s,d,x),future)==outcome(lambda x:list(map(p,x)),future)
+        note = []
+        with patch("cost_plan.thread_time_ns",side_effect=range(0,100000000,200000)):
+            batch(s,d,rows[:16]+[dict(rows[0],b="10000",c="10000")]*496,report=note)
+        assert note[0].vetoes and not note[0].search_ns
         for data in ([],iter(rows),tuple(rows)):
             assert batch(s,d,data)==([] if type(data) is list else list(map(p,rows)))
         assert batch(s,{},rows)==list(map(p,rows))

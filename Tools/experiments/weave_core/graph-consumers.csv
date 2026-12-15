@@ -1,0 +1,3 @@
+case,before_us,after_us,ratio,min_cpu,max_cpu
+360 monthly rows,1030.52,967.19,1.021,0.939,1.092
+32 SymPy polynomials,877.37,872.27,0.965,0.928,1.089

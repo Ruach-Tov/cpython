@@ -1,0 +1,6 @@
+case,words,nodes,saves,reuses,before_ns,after_ns,ratio,min_cpu,max_cpu,before_compile_us,after_compile_us
+Bareiss 3x3,33,25,5,8,706,559,1.232,1.21,1.291,68.0,92.44
+model feature,13,8,1,1,2109,2029,1.02,1.008,1.049,33.27,39.33
+symbolic coefficient,11,6,1,1,2124,2052,1.024,0.978,1.126,32.02,56.0
+weighted mean,11,9,2,2,579,552,1.062,0.932,1.07,32.32,44.61
+precision control,7,7,0,0,327,348,0.985,0.934,1.008,18.29,22.96

@@ -1,0 +1,8 @@
+case,words,nodes,saves,reuses,before_ns,after_ns,ratio,min_cpu,max_cpu,before_compile_us,after_compile_us
+mortgage,13,8,3,3,454,342,1.366,1.318,1.423,28.89,42.16
+ledger,13,8,1,1,426,330,1.26,1.191,1.362,32.04,41.65
+unit conversion,7,7,0,0,481,490,0.985,0.975,0.994,21.47,21.71
+polynomial,19,14,1,5,429,352,1.205,1.198,1.224,33.02,47.46
+variance,15,8,3,3,362,274,1.341,1.301,1.408,34.24,41.69
+Gaussian step,15,12,1,1,749,693,1.076,1.062,1.12,31.57,39.78
+invoice control,5,5,0,0,274,272,0.991,0.911,1.123,18.54,14.29

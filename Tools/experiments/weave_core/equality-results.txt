@@ -1,0 +1,5 @@
+rounds 4 nodes 13 classes 7 median us 186.98250000000002
+forms ['((float(a)*float(b))+(float(a)*float(c)))', '((float(b)+float(c))*float(a))']
+signed zero differences 52 of 729. Example (-4, -4, 4, ['-0.0', '0.0'])
+products overflow factored and expanded promotions [0, 512] median ns [309, 15012]
+sum overflows factored and expanded promotions [512, 0] median ns [10042, 374]

@@ -1,5 +1,7 @@
 # Weave Core
 
+[Expression graphs](GRAPH.md) share ordered exact subexpressions and test the limits of factoring.
+
 [Guarded algebra](ALGEBRA.md) eliminates exact arithmetic while retaining field validation and zero checks.
 
 [Progressive division](HANDOFF.md) enters scaled-ratio execution only when a residual denominator survives.

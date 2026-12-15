@@ -1,5 +1,7 @@
 # Weave Core
 
+[Adaptive execution](ADAPTIVE.md) checks a proved alternative when the original plan needs to promote.
+
 [Numeric prover](NUMERIC_PROVER.md) selects guarded exact arithmetic plans using signed zero and decimal divisibility.
 
 [Expression graphs](GRAPH.md) share ordered exact subexpressions and test the limits of factoring.

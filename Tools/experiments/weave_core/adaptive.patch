@@ -1,0 +1,75 @@
+--- native_decimal.c
++++ native_decimal.c
+@@ -322,15 +322,16 @@
+     return execute(1, code, size, pc, row, keys, stack, depth, saved);
+ }
+ 
++#include "adaptive.h"
++
+ static PyObject *
+-run(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
++evaluate(PyObject *self, History *history, PyObject *plan, PyObject *row,
++         PyObject *spec, int tried)
+ {
+-    if (nargs != 4 || !PyTuple_CheckExact(args[2]) ||
+-        PyTuple_GET_SIZE(args[2]) != 3 || !PyBool_Check(args[3])) goto invalid;
+-    PyObject *plan = args[0], *row = args[1], *spec = args[2];
++    if (!PyTuple_CheckExact(spec) || PyTuple_GET_SIZE(spec)!=3) goto invalid;
+     PyObject *words = PyTuple_GET_ITEM(spec, 0), *keys = PyTuple_GET_ITEM(spec, 1);
+     PyObject *kind = PyTuple_GET_ITEM(spec, 2);
+-    int probe = args[3] == Py_True;
++    const int probe = 0;
+     if (!PyDict_CheckExact(row) || !PyBytes_CheckExact(words) ||
+         !PyTuple_CheckExact(keys) || !PyLong_CheckExact(kind)) goto invalid;
+     long sink = PyLong_AsLong(kind);
+@@ -357,10 +358,30 @@
+     if (pc == INVALID) goto invalid;
+     if (pc == ERROR) return NULL;
+     if (pc != size/2) {
+-        if (probe) return Py_BuildValue("(sii)", "promote", pc, top);
++        /* Only a real promotion can start an early-guard burst.
++         * A failed guard retains the original continuation and stack. */
++        if (history && !tried) {
++            PyObject *copy = snapshot(self,row);
++            if (copy) {
++                history->rescued++;
++                if (history->automatic) {
++                    if (history->streak < 5) history->streak++;
++                    history->left = (1u << history->streak) - 2;
++                }
++                else history->left = history->burst;
++                return alternative(self,copy);
++            }
++            if (PyErr_Occurred()) return NULL;
++            history->missed++;
++            history->streak = 0;
++        }
+         return resume(plan, row, pc, stack, top);
+     }
+     if (top != 1) goto invalid;
++    if (history) {
++        history->native++;
++        history->streak = 0;
++    }
+     Number result = stack[0];
+     int finish = sink == RATIONAL ||
+         (sink == BINARY32 && (result.exponent < -18 || result.exponent > 18));
+@@ -384,14 +405,15 @@
+ }
+ 
+ static PyMethodDef methods[] = {
+-    {"run", (PyCFunction)(void(*)(void))run, METH_FASTCALL, NULL},
++    {"make",make,METH_VARARGS,NULL},
++    {"stats",stats,METH_O,NULL},
+     {NULL}
+ };
+ static struct PyModuleDef module = {
+-    PyModuleDef_HEAD_INIT, "_weave_decimal", NULL, -1, methods
++    PyModuleDef_HEAD_INIT, "_numeric_adaptive", NULL, -1, methods
+ };
+ PyMODINIT_FUNC
+-PyInit__weave_decimal(void)
++PyInit__numeric_adaptive(void)
+ {
+     return PyModule_Create(&module);
+ }

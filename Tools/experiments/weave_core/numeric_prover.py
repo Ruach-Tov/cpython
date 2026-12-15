@@ -174,8 +174,11 @@ class Choice:
                              f'zero={sorted(f.zeros)} {f.status}')
         return '\n'.join(lines+[f'equivalent={self.safe} selected={self.selected}'])
 
-    def bind(self):
-        """Bind a native guard once. Misses call the unmodified plan."""
+    def bind(self, *, burst=None):
+        """Bind once. None guards every row, 0 only on promotion,
+        "auto" adapts. Positive values set a fixed early-check count.
+        Controls -1 and -3 force direct original and direct guarded calls.
+        """
         if not self.selected:
             return self.original
         import struct
@@ -184,6 +187,13 @@ class Choice:
         bounds = b''.join(struct.pack('=qqQ?',d.lo,d.hi,
                           1 if d.lo==d.hi else d.step,d.negative_zero)
                           for _,d in self.guards)
+        if burst is not None:
+            import _numeric_adaptive
+            if burst == "auto":
+                burst = -2
+            return _numeric_adaptive.make(self.original,self.candidate,keys,bounds,
+                                          self.original.native_spec,
+                                          self.candidate.native_spec,burst)
         return _numeric_guard.make(self.original,self.candidate,keys,bounds)
 
     def __call__(self,row):

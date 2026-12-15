@@ -1,5 +1,7 @@
 # Weave Core
 
+[Variable radix and scaled ratios](RATIO.md) explore exact nonterminating division in a 16-byte slot.
+
 [Native exact decimals](DECIMAL.md) keep short decimal arithmetic in machine integers and resume with rationals when needed.
 
 [Validation demand](VALIDATION.md) carries field obligations back to the four input readers.

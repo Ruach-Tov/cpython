@@ -172,7 +172,7 @@ def explain(binding):
         lines.append(f'  {i:02}  {name}')
     value = proof.result
     decimal = value.decimal()
-    lines.extend(['Guards  all required fields present and converted to int64',
+    lines.extend(['Guards  required fields present and valid for int64',
                   f'Row integer  {value.bounds}, truth {value.truth}',
                   f'Decimal  {"".join(sorted(decimal.alphabet))!r}, '
                   f'length {decimal.length}, width {decimal.width} byte'])

@@ -101,6 +101,15 @@ records(PyObject *module, PyObject *args)
             if (d->ma_values && pos >= d->ma_values->capacity) goto decline;
             PyObject *v = d->ma_values ? d->ma_values->values[pos] : entries[pos].me_value;
             if (!v || !PyLong_CheckExact(v)) goto decline;
+            if (p->checks & BIT(k)) {
+                if (!valid_long((PyLongObject *)v)) goto decline;
+                mark_checked(&row, k);
+                continue;
+            }
+            if (_PyLong_IsCompact((PyLongObject *)v)) {
+                put_integer(&row, k, _PyLong_CompactValue((PyLongObject *)v));
+                continue;
+            }
             int overflow;
             long long x = PyLong_AsLongLongAndOverflow(v, &overflow);
             if (overflow || PyErr_Occurred()) goto decline;

@@ -1,5 +1,6 @@
 """Restricted numeric Weave programs. No Python source evaluation or global hooks."""
 from array import array
+from field_demand import KEEP_TEXT, READ_VALUE, Demand
 import ast
 import csv
 from dataclasses import dataclass
@@ -147,11 +148,12 @@ class Numeric:
     code: tuple
     policy: str
     destination: str
+    demand: Demand
 
     def explain(self):
         return '\n'.join([f'Numeric policy  {self.policy}', *(
             f'  {i:02}  {op} {key}'.rstrip() for i,(op,key) in enumerate(self.code)),
-            'Destination  '+self.destination])
+            'Demand  '+self.demand.name, 'Destination  '+self.destination])
 
     def __call__(self, row):
         if type(row) is not dict or any(type(k) is not str for k in row):
@@ -175,7 +177,7 @@ class Numeric:
             token = decimal_token(text)
             if not token:
                 return python_result(float(text), sink)
-            if sink in ('str', 'csv', 'json'):
+            if self.demand == KEEP_TEXT:
                 return write(transport(text, token, sink), sink)
             if sink == 'float64':
                 return float(text)
@@ -278,4 +280,9 @@ def compile_numeric(expression, *, destination='str', policy=None):
             and not root.keywords and len(root.args) == 1):
         root = root.args[0]
     emit(root)
-    return Numeric(tuple(code), policy, destination)
+    demand = READ_VALUE
+    if policy == 'preserve' and len(code) == 1 and destination in ('str','csv','json'):
+        demand = KEEP_TEXT
+    elif policy == 'diagnose':
+        demand |= Demand.SPELLING
+    return Numeric(tuple(code), policy, destination, demand)

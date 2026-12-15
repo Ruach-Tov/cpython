@@ -6,6 +6,7 @@ when integer arithmetic and the resulting decimal are constant.
 from dataclasses import dataclass, replace
 
 import _unified
+from field_demand import CHECK_ONLY, READ_VALUE
 from unified import LOAD, ADD, SUB, MUL, SUM, ZERO
 from transduce import Projection, LITERAL, DECIMAL
 
@@ -104,8 +105,13 @@ class Proof:
     code: bytes
 
     @property
+    def demands(self):
+        return tuple(READ_VALUE if i in self.result.live else CHECK_ONLY
+                     for i in range(len(self.paths)))
+
+    @property
     def validation_only(self):
-        return tuple(path for i, path in enumerate(self.paths) if i not in self.result.live)
+        return tuple(p for p,d in zip(self.paths, self.demands) if d == CHECK_ONLY)
 
     def row_text(self, spec):
         strings, _, code = spec
@@ -135,9 +141,10 @@ def analyze(plan):
         elif op != SUM:
             raise ValueError('unknown instruction')
     value, = stack
-    guards = b''.join(bytes((CHECK, i)) for i in range(len(plan.paths))
-                      if i not in value.live)
-    return Proof(plan.paths, value, guards + value.code + bytes((SUM, 0)))
+    proof = Proof(plan.paths, value, value.code + bytes((SUM, 0)))
+    guards = b''.join(bytes((CHECK, i)) for i,d in enumerate(proof.demands)
+                      if d == CHECK_ONLY)
+    return replace(proof, code=guards + proof.code) if guards else proof
 
 
 @dataclass(frozen=True)

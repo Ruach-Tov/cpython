@@ -20,7 +20,12 @@ cases = {
 def worker(version):
     sys.path.insert(0, os.environ['BASE'] if version == 'old' else os.path.join(os.path.dirname(__file__), 'clean'))
     import weave
-    assert hasattr(weave, 'optimize') == (version == 'new')
+    if os.getenv('VALIDATION'):
+        assert hasattr(weave.Core, 'proof')
+        from prover import Proof
+        assert hasattr(Proof, 'demands') == (version == 'new')
+    else:
+        assert hasattr(weave, 'optimize') == (version == 'new')
     for line in sys.stdin:
         action, *args = line.split()
         if action == 'init':
@@ -51,12 +56,13 @@ def worker(version):
 
 def run():
     baseline = ('old',os.environ['BASE'])
-    prefix = 'prover'
+    prefix = 'validation' if os.getenv('VALIDATION') else 'prover'
+    base = 'before' if os.getenv('VALIDATION') else 'continuations'
     rng = random.Random(99)
     procs = [subprocess.Popen([os.environ['W'], '-S', __file__, mode], text=True,
              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
              env=dict(os.environ,PYTHONHASHSEED='1',PYTHONPATH=path))
-             for mode,path in [baseline,('new','clean')]]
+             for mode,path in [baseline,('new',os.path.join(os.path.dirname(__file__),'clean'))]]
     def ask(i,cmd):
         proc = procs[i]
         print(cmd,file=proc.stdin,flush=True)
@@ -65,8 +71,8 @@ def run():
     try:
         with open(prefix+'-pairs.csv','w') as f:
             write = csv.writer(f,lineterminator='\n').writerow
-            write(['case','source','dest','cpu','round','continuations_ns','new_ns'])
-            print('case,source,dest,'+'continuations'+'_us,new_us,ratio,min,max')
+            write(['case','source','dest','cpu','round',base+'_ns','new_ns'])
+            print('case,source,dest,'+base+'_us,new_us,ratio,min,max')
             for case in cases:
                 for s in ('dict','json','csv','xml'):
                     for d in ('sum','json','csv','array'):

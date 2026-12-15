@@ -1,0 +1,370 @@
+--- a/core.c
++++ b/core.c
+@@ -29,7 +29,7 @@
+ {
+     State *root = p->states;
+     root->slot = -1;
+-    uint32_t slots = 0, used = 0;
++    uint32_t slots = 0, used = 0, loaded = 0;
+     p->flat = 1;
+     for (int i = 1; i < p->count; i++) {
+         PyObject *edge = PyTuple_GET_ITEM(edges, i-1);
+@@ -79,6 +79,7 @@
+         if (op == W_CHECK) {
+             if (arg >= DEMAND_SLOTS || p->outputs || depth) return 0;
+             used |= BIT(arg);
++            p->checks |= BIT(arg);
+             p->operands[0] |= BIT(arg);
+             p->start[0] = (uint16_t)(i + 2);
+         }
+@@ -87,6 +88,7 @@
+             if (p->outputs >= OUTPUTS) return 0;
+             p->operands[p->outputs] |= BIT(arg);
+             used |= BIT(arg);
++            loaded |= BIT(arg);
+             zero[depth++] = BIT(arg);
+         }
+         else if (arg) return 0;
+@@ -135,6 +137,9 @@
+         memset(p->roots, p->guard >= 0 ? 2 : 1, p->outputs);
+     }
+     p->withdraw = p->withdraw && p->tests;
++    /* Conditional plans can defer operands or reactivate them. Keep
++       their existing semantics until they support separate demands. */
++    p->checks = p->tests || p->outputs != 1 ? 0 : p->checks & ~loaded;
+     used |= p->tests;
+     return !depth && p->outputs && used == slots;
+ }
+@@ -248,6 +253,7 @@
+     Py_ssize_t depth, skip;
+     int state, failed, pending, digits, sign;
+     uint64_t magnitude;
++    int check_only, comparison;
+ } Target;
+ 
+ static inline int
+@@ -287,6 +293,8 @@
+ begin_number(Target *t, int slot)
+ {
+     t->pending = slot;
++    t->check_only = (t->row.p->checks & BIT(slot)) != 0;
++    t->comparison = 0;
+     t->digits = t->sign = 0;
+     t->magnitude = 0;
+ }
+@@ -306,7 +314,11 @@
+             t->digits = -1;  /* Invalid input matters only on accepted rows. */
+             break;
+         }
+-        t->magnitude = 10*t->magnitude + digit;
++        if (!t->check_only) t->magnitude = 10*t->magnitude + digit;
++        else if (!t->comparison) {
++            /* Persist the first differing digit across Expat events. */
++            t->comparison = data[i] - decimal_limit(t->sign < 0)[t->digits];
++        }
+         t->digits++;
+     }
+     return 1;
+@@ -316,10 +328,13 @@
+ commit_number(Target *t)
+ {
+     int64_t value;
+-    if (t->digits <= 0 || !signed_magnitude(t->magnitude, t->sign < 0, &value)) {
++    if (t->digits <= 0 || (t->check_only
++            ? t->digits == 19 && t->comparison > 0
++            : !signed_magnitude(t->magnitude, t->sign < 0, &value))) {
+         t->row.invalid |= BIT(t->pending);
+         t->row.seen |= BIT(t->pending);  /* Preserve first-match semantics. */
+     }
++    else if (t->check_only) mark_checked(&t->row, t->pending);
+     else put_integer(&t->row, t->pending, value);
+     if (t->row.p->tests & BIT(t->pending))
+         t->remaining = wanted(&t->row) & ~t->row.seen;
+@@ -503,6 +518,12 @@
+ 
+ #ifdef WEAVE_AUDIT
+ static PyObject *
++validation_counts(PyObject *module, PyObject *ignored)
++{
++    return Py_BuildValue("(KK)", checked_fields, computed_fields);
++}
++
++static PyObject *
+ progress(PyObject *module, PyObject *ignored)
+ {
+     return Py_BuildValue("(KKKK)", accepted, resumed, spilled, completed);
+@@ -511,6 +532,7 @@
+ 
+ static PyMethodDef methods[] = {
+ #ifdef WEAVE_AUDIT
++    {"validation_counts", validation_counts, METH_NOARGS, NULL},
+     {"progress", progress, METH_NOARGS, NULL},
+ #endif
+     {"records", records, METH_VARARGS, NULL},
+--- a/machine.h
++++ b/machine.h
+@@ -22,7 +22,7 @@
+     Decision *table;
+     uint8_t stride[DEMAND_SLOTS];
+     int count, outputs, size, product, guard, withdraw;
+-    uint32_t tests, operands[OUTPUTS], zero_if[OUTPUTS];
++    uint32_t checks, tests, operands[OUTPUTS], zero_if[OUTPUTS];
+     uint16_t start[OUTPUTS+1];
+     uint8_t roots[OUTPUTS], graph[64][3];
+     int nodes, flat;
+@@ -143,6 +143,9 @@
+     return !(r->required & BIT(slot));
+ }
+ 
++#include "pycore_long.h"
++#include "validation.h"
++
+ static inline void
+ put_integer(Row *t, int slot, int64_t value)
+ {
+@@ -151,6 +154,9 @@
+         t->dirty = 1;
+     }
+     else COUNT(t, stored);
++#ifdef WEAVE_AUDIT
++    computed_fields++;
++#endif
+     t->values[slot] = value;
+     t->seen |= BIT(slot);
+ }
+--- a/scanner.c
++++ b/scanner.c
+@@ -281,11 +281,12 @@
+ #include "keys.h"
+ #include "binding.h"
+ #include "machine.h"
++#include "simple_integer.h"
+ #include "matrix.h"
+ #include "csv_matrix.h"
+ 
+ enum CaptureMode {
+-    CAP_NONE, CAP_INTEGER, CAP_DELAY, CAP_BOOLEAN, CAP_SPAN
++    CAP_NONE, CAP_INTEGER, CAP_DELAY, CAP_BOOLEAN, CAP_SPAN, CAP_CHECK, CAP_VALID
+ };
+ 
+ enum FieldAction {
+@@ -305,6 +306,7 @@
+ typedef struct {
+     Matrix *matrix;
+     struct Output *out;
++    int source_spans;
+     JSONWriter *writer;
+     PyObject *render;
+     Py_ssize_t token, stop;
+@@ -1225,8 +1227,10 @@
+     if (demand && memo->depth == 1) {
+         reset_row(demand);
+         memo->token = -1;
+-        if (memo->matrix) reset_matrix(memo->matrix);
+-        if (memo->out) reset_spans(memo->out);
++        if (memo->source_spans) {
++            if (memo->matrix) reset_matrix(memo->matrix);
++            else reset_spans(memo->out);
++        }
+         memo->deferred = 0;
+     }
+     PyObject *fields = memo->depth == 1 ? memo->fields : NULL;
+@@ -1359,7 +1363,8 @@
+                             slot = edge->slot;
+                             /* A duplicate guard can reactivate a row. Keep
+                                bounded integers as validated source spans. */
+-                            memo->capture = delay_slot(demand, slot) ? CAP_DELAY : CAP_INTEGER;
++                            memo->capture = (demand->p->checks & BIT(slot)) ? CAP_CHECK :
++                                delay_slot(demand, slot) ? CAP_DELAY : CAP_INTEGER;
+                         }
+                         else if ((demand->p->tests & BIT(edge->slot)) &&
+                                  (first == 't' || first == 'f')) {
+@@ -1369,34 +1374,45 @@
+                     }
+                 }
+             }
+-            PyObject *val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
+-            if (val && memo->matrix && memo->depth == 1) {
+-                Matrix *m = memo->matrix;
+-                for (int j = 0; j < m->count; j++) {
+-                    if (!PyUnicode_Equal(key, PyTuple_GET_ITEM(m->keys, j))) continue;
+-                    const char *raw = m->data + idx;
+-                    Py_ssize_t n = next_idx - idx;
+-                    NumericSpan span = {.start = -1};
+-                    if (*raw == '"') span = (NumericSpan){idx+1, n-2, 0};
+-                    else if (*raw == 'n') span = (NumericSpan){idx, 0, 0};
+-                    else if (*raw == '-' || (*raw >= '0' && *raw <= '9')) {
+-                        /* json.loads("-0") produces integer zero. Large
+-                           integers may raise when converted to float. */
+-                        if (n == 2 && *raw == '-' && raw[1] == '0')
+-                            span = (NumericSpan){idx+1, 1, 0};
+-                        else if (n <= 19 || memchr(raw, '.', n) ||
+-                                 memchr(raw, 'e', n) || memchr(raw, 'E', n))
+-                            span = (NumericSpan){idx, n, 0};
++            PyObject *val;
++            if (slot >= 0 && kind == PyUnicode_1BYTE_KIND &&
++                (memo->capture == CAP_CHECK || memo->capture == CAP_INTEGER) &&
++                simple_integer(demand, slot, str, idx, end_idx, &next_idx)) {
++                slot = -1;  /* already delivered */
++                memo->capture = CAP_NONE;
++                val = Py_NewRef(Py_None);
++            }
++            else val = scan_once_unicode(s, memo, pystr, idx, &next_idx);
++            /* Numeric-only writers require no source spellings. */
++            if (memo->source_spans && val && memo->depth == 1) {
++                if (memo->matrix) {
++                    Matrix *m = memo->matrix;
++                    for (int j = 0; j < m->count; j++) {
++                        if (!PyUnicode_Equal(key, PyTuple_GET_ITEM(m->keys, j))) continue;
++                        const char *raw = m->data + idx;
++                        Py_ssize_t n = next_idx - idx;
++                        NumericSpan span = {.start = -1};
++                        if (*raw == '"') span = (NumericSpan){idx+1, n-2, 0};
++                        else if (*raw == 'n') span = (NumericSpan){idx, 0, 0};
++                        else if (*raw == '-' || (*raw >= '0' && *raw <= '9')) {
++                            /* json.loads("-0") produces integer zero. Large
++                               integers may raise when converted to float. */
++                            if (n == 2 && *raw == '-' && raw[1] == '0')
++                                span = (NumericSpan){idx+1, 1, 0};
++                            else if (n <= 19 || memchr(raw, '.', n) ||
++                                     memchr(raw, 'e', n) || memchr(raw, 'E', n))
++                                span = (NumericSpan){idx, n, 0};
++                        }
++                        m->spans[j] = span;
+                     }
+-                    m->spans[j] = span;
+                 }
+-            }
+-            if (val && memo->out && memo->depth == 1) {
+-                Output *o = memo->out;
+-                for (int j = 0; j < o->count; j++) {
+-                    if (PyUnicode_Equal(key, PyTuple_GET_ITEM(o->keys, j))) {
+-                        o->spans[j].start = PyUnicode_READ(kind, str, idx) == '"' ? idx+1 : -1;
+-                        o->spans[j].size = next_idx - idx - 2;
++                else {
++                    Output *o = memo->out;
++                    for (int j = 0; j < o->count; j++) {
++                        if (PyUnicode_Equal(key, PyTuple_GET_ITEM(o->keys, j))) {
++                            o->spans[j].start = PyUnicode_READ(kind, str, idx) == '"' ? idx+1 : -1;
++                            o->spans[j].size = next_idx - idx - 2;
++                        }
+                     }
+                 }
+             }
+@@ -1409,6 +1425,8 @@
+             if (slot >= 0) {
+                 if (val && !memo->capture)
+                     put_integer(demand, slot, memo->integer);
++                else if (val && memo->capture == CAP_VALID)
++                    mark_checked(demand, slot);
+                 else if (val && memo->capture == CAP_BOOLEAN && PyBool_Check(val))
+                     put_integer(demand, slot, val == Py_True);
+                 else if (val && memo->capture == CAP_SPAN) {
+@@ -1736,7 +1754,7 @@
+     }
+     uint64_t magnitude = first - '0';
+     idx++;
+-    if (first != '0' && memo->capture == CAP_DELAY) {
++    if (first != '0' && (memo->capture == CAP_DELAY || memo->capture == CAP_CHECK)) {
+         while (idx <= end_idx && PyUnicode_READ(kind, str, idx) - (Py_UCS4)'0' <= 9)
+             idx++;
+     }
+@@ -1788,6 +1806,14 @@
+        now established the token type and boundary. Hooks get the original
+        spelling, and large integers retain the digit limit and errors. */
+     /* Retain the integer digit limit and any custom conversions. */
++    if (memo->capture == CAP_CHECK && !is_float && idx - digits <= 19 &&
++        s->parse_int == (PyObject *)&PyLong_Type) {
++        if (valid_magnitude(kind, str, digits, idx - digits, digits != start))
++            memo->capture = CAP_VALID;
++        /* Out of range stays absent. A later duplicate can replace it. */
++        *next_idx_ptr = idx;
++        Py_RETURN_NONE;
++    }
+     if (memo->capture == CAP_DELAY && !is_float && idx - digits <= 18) {
+         memo->capture = CAP_SPAN;  /* Deferred. A sign plus 18 digits fits the offset pair. */
+         *next_idx_ptr = idx;
+@@ -2111,12 +2137,16 @@
+             }
+             matrix.data = (const char *)PyUnicode_DATA(pystr);
+             memo.matrix = &matrix;
++            memo.source_spans = matrix.count;
+         }
+         else if (open_output(&output, spec, row.p, pystr) < 0) {
+             Py_DECREF(memo.keys.dict);
+             return NULL;
+         }
+-        else memo.out = &output;
++        else {
++            memo.out = &output;
++            memo.source_spans = output.count;
++        }
+     }
+     JSONWriter writer = {.ascii_only = 1};
+     if (render) {
+--- a/csv_matrix.h
++++ b/csv_matrix.h
+@@ -68,6 +68,7 @@
+         textcol[k] = -1;
+     }
+     /* Dense leading columns have a direct column-to-slot mapping. */
++    const uint32_t checks = p->checks;
+     int dense = 0;
+     int sequence[DEMAND_SLOTS];
+     /* Local to this document. After 16 accepted rows stop saving spans
+@@ -127,7 +128,10 @@
+                 else if (!dense && next < count && col == column[order[next]])
+                     slot = order[next++];
+                 if (slot >= 0 && (!defer || (wanted(&row) & BIT(slot)))) {
+-                    if (defer && delay_slot(&row, slot)) {
++                    if (checks & BIT(slot)) {
++                        if (valid_cell(s+start, size)) mark_checked(&row, slot);
++                    }
++                    else if (defer && delay_slot(&row, slot)) {
+                         offsets[slot] = start;
+                         sizes[slot] = size;
+                         pending |= BIT(slot);
+--- a/csv_rows.h
++++ b/csv_rows.h
+@@ -53,6 +53,7 @@
+         Py_RETURN_NOTIMPLEMENTED;
+     }
+     /* Dense leading columns have a direct column-to-slot mapping. */
++    const uint32_t checks = p->checks;
+     int dense = 0;
+     /* Local to this document. After 16 accepted rows stop saving spans
+        until the next rejection. Always check the predicate at commit. */
+@@ -103,7 +104,10 @@
+                 else if (!dense && next < count && col == column[order[next]])
+                     slot = order[next++];
+                 if (slot >= 0 && (!defer || (wanted(&row) & BIT(slot)))) {
+-                    if (defer && delay_slot(&row, slot)) {
++                    if (checks & BIT(slot)) {
++                        if (valid_cell(s+start, size)) mark_checked(&row, slot);
++                    }
++                    else if (defer && delay_slot(&row, slot)) {
+                         offsets[slot] = start;
+                         sizes[slot] = size;
+                         pending |= BIT(slot);
+--- a/csv_output.h
++++ b/csv_output.h
+@@ -68,6 +68,7 @@
+         textcol[k] = -1;
+     }
+     /* Dense leading columns have a direct column-to-slot mapping. */
++    const uint32_t checks = p->checks;
+     int dense = 0;
+     /* Local to this document. After 16 accepted rows stop saving spans
+        until the next rejection. Always check the predicate at commit. */
+@@ -124,7 +125,10 @@
+                 else if (!dense && next < count && col == column[order[next]])
+                     slot = order[next++];
+                 if (slot >= 0 && (!defer || (wanted(&row) & BIT(slot)))) {
+-                    if (defer && delay_slot(&row, slot)) {
++                    if (checks & BIT(slot)) {
++                        if (valid_cell(s+start, size)) mark_checked(&row, slot);
++                    }
++                    else if (defer && delay_slot(&row, slot)) {
+                         offsets[slot] = start;
+                         sizes[slot] = size;
+                         pending |= BIT(slot);

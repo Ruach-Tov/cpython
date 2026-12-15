@@ -10,6 +10,7 @@ sed -i "s/W_ZERO = 6/W_ZERO = 6, W_CHECK = 7/" "$dest/machine.h"
 python3 stage.py "$dest/unified.c" "$dest/core.c"
 cp "$m/output/output.h" "$m/arrays/matrix.h" "$dest/"
 patch -s -d "$dest" -p1 <continuation.patch
+patch -s -d "$dest" -p1 <validation.patch
 flags=(-O2 -Wall -Werror -fPIC -shared -I. -I"$m" -I"$m/events" -I"$m/text"
        -I"$tree" -I"$tree/Include" -I"$tree/Include/internal" -I"$tree/Modules")
 cc "${flags[@]}" -I"$m/output" -I"$m/arrays" -DKEY_MODE=5 \

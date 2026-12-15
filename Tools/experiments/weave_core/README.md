@@ -1,5 +1,7 @@
 # Weave Core
 
+[Weave research compendium](../../../Doc/weave/README.md) collects the draft chapters and publication plan.
+
 [Three-way scheduling](TIERS.md) selects direct execution, fused inputs or a proved rewrite for a batch.
 
 [Fused operands](OPERANDS.md) reuses the numbers produced by domain validation.

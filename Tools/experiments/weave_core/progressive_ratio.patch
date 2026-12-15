@@ -1,0 +1,218 @@
+--- native_decimal.c
++++ native_decimal.c
+@@ -7,9 +7,9 @@
+ typedef unsigned __int128 UWide;
+ typedef struct {
+     int64_t coefficient;
+-    int16_t exponent;
++    int32_t exponent;
++    uint16_t negative;
+     uint16_t denominator;
+-    int32_t negative;
+ } Number;
+ 
+ _Static_assert(sizeof(Number) == 16, "unexpected decimal layout");
+@@ -22,15 +22,21 @@
+ normalize(Wide c, int e, int negative_zero, Number *out)
+ {
+     if (!c) {
+-        *out = (Number){0, 0, 1, negative_zero};
++        *out = (Number){0, 0, negative_zero, 1};
+         return 1;
+     }
+-    while (c % 10 == 0) {
++    while ((c < INT64_MIN || c > INT64_MAX) && c % 10 == 0) {
+         c /= 10;
+         e++;
+     }
+-    if (c < INT64_MIN || c > INT64_MAX || e < -LIMIT || e > LIMIT) return 0;
+-    *out = (Number){(int64_t)c, e, 1, c < 0};
++    if (c < INT64_MIN || c > INT64_MAX) return 0;
++    int64_t small = (int64_t)c;
++    while (small % 10 == 0) {
++        small /= 10;
++        e++;
++    }
++    if (e < -LIMIT || e > LIMIT) return 0;
++    *out = (Number){small, e, small < 0, 1};
+     return 1;
+ }
+ 
+@@ -85,6 +91,8 @@
+ 
+ #include "scaled_ratio.h"
+ 
++enum { ENTER_RATIO = 2 };
++
+ static int
+ divide(Number a, Number b, Number *out)
+ {
+@@ -92,34 +100,59 @@
+     int neg = a.negative ^ b.negative;
+     if (!a.coefficient) return normalize(0, 0, neg, out);
+     uint64_t x = magnitude(a), y = magnitude(b);
+-    uint64_t u = x, v = y;
+-    while (v) {
+-        uint64_t r = u % v;
+-        u = v;
+-        v = r;
++    /* Cancel common powers of two. If the divisor is a power of
++     * two, that completes the reduction without any hardware divides. */
++    int common = __builtin_ctzll(x | y);
++    x >>= common;
++    y >>= common;
++    if (y & (y-1)) {
++        uint64_t u = x, v = y;
++        while (v) {
++            uint64_t r = u % v;
++            u = v;
++            v = r;
++        }
++        x /= u;
++        y /= u;
+     }
+-    x /= u;
+-    y /= u;
+     int e = a.exponent - b.exponent;
+     /* In lowest terms only factors 2 and 5 admit finite decimal digits.
+      * Each step consumes one denominator factor by introducing a decade.
+      * The coprime numerator cannot acquire trailing decimal zeros here. */
+-    while (y > 1) {
+-        unsigned factor;
+-        if (!(y % 2)) factor = 2;
+-        else if (!(y % 5)) factor = 5;
+-        else return ratio_op(DIV, a, b, out);
+-        y /= factor;
+-        if (__builtin_mul_overflow(x, 10u / factor, &x)) return 0;
++    if (!(y & 1)) {
++        int k = __builtin_ctzll(y);
++        /* 5**28 exceeds UINT64_MAX. */
++        static const uint64_t pow5[] = {
++            1ULL, 5ULL, 25ULL, 125ULL,
++            625ULL, 3125ULL, 15625ULL, 78125ULL,
++            390625ULL, 1953125ULL, 9765625ULL, 48828125ULL,
++            244140625ULL, 1220703125ULL, 6103515625ULL, 30517578125ULL,
++            152587890625ULL, 762939453125ULL, 3814697265625ULL, 19073486328125ULL,
++            95367431640625ULL, 476837158203125ULL, 2384185791015625ULL, 11920928955078125ULL,
++            59604644775390625ULL, 298023223876953125ULL, 1490116119384765625ULL, 7450580596923828125ULL,
++        };
++        if (k >= 28 || __builtin_mul_overflow(x, pow5[k], &x)) return 0;
++        y >>= k;
++        e -= k;
++    }
++    while (y % 5 == 0) {
++        y /= 5;
++        if (__builtin_mul_overflow(x, 2, &x)) return 0;
+         e--;
+     }
++    if (y != 1) {
++        /* x/y is reduced. Commit once, without repeating gcd. */
++        if (y > UINT16_MAX || !normalize(neg ? -(Wide)x : (Wide)x, e, neg, out))
++            return 0;
++        out->denominator = y;
++        return ENTER_RATIO;
++    }
+     return normalize(neg ? -(Wide)x : (Wide)x, e, neg, out);
+ }
+ 
+ static int
+ binary(int op, Number a, Number b, Number *out)
+ {
+-    if (a.denominator != 1 || b.denominator != 1) return ratio_op(op, a, b, out);
+     if (op == DIV) return divide(a, b, out);
+     if (op == MUL)
+         return normalize((Wide)a.coefficient * b.coefficient,
+@@ -217,6 +250,57 @@
+     return answer;
+ }
+ 
++enum { INVALID = -1, ERROR = -2 };
++
++/* Compile two loops from a single definition. Only the continuation
++ * inspects operand denominators. A nonnegative return is the next pc. */
++static inline __attribute__((always_inline)) int
++execute(int ratios, const unsigned char *code, int size, int pc,
++        PyObject *row, PyObject *keys, Number *stack, int *depth)
++{
++    int top = *depth;
++    PyObject *key;
++    for (; pc < size/2; pc++) {
++        int op = code[2*pc], arg = code[2*pc+1];
++        if (op == LOAD) {
++            if (arg >= PyTuple_GET_SIZE(keys)) return INVALID;
++            key = PyTuple_GET_ITEM(keys, arg);
++            if (!PyUnicode_CheckExact(key)) return INVALID;
++            PyObject *v = PyDict_GetItemWithError(row, key);
++            if (!v) {
++                if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, key);
++                return ERROR;
++            }
++            if (!parse(v, &stack[top])) break;
++            top++;
++        }
++        else {
++            if (top < 2 || op > DIV || arg) return INVALID;
++            Number a = stack[top-2], b = stack[top-1];
++            int status;
++            if (ratios && (a.denominator != 1 || b.denominator != 1))
++                status = ratio_op(op, a, b, &stack[top-2]);
++            else
++                status = binary(op, a, b, &stack[top-2]);
++            if (!status) break;
++            top--;
++            if (!ratios && status == ENTER_RATIO) {
++                *depth = top;
++                return pc + 1;
++            }
++        }
++    }
++    *depth = top;
++    return pc;
++}
++
++static __attribute__((noinline)) int
++continue_ratios(const unsigned char *code, int size, int pc,
++                PyObject *row, PyObject *keys, Number *stack, int *depth)
++{
++    return execute(1, code, size, pc, row, keys, stack, depth);
++}
++
+ static PyObject *
+ run(PyObject *module, PyObject *const *args, Py_ssize_t nargs)
+ {
+@@ -240,26 +324,15 @@
+     const unsigned char *code = (const unsigned char *)PyBytes_AS_STRING(words);
+     Number stack[MAX_WORDS];
+     int top = 0, pc = 0;
+-    for (; pc < size/2; pc++) {
+-        int op = code[2*pc], arg = code[2*pc+1];
+-        if (op == LOAD) {
+-            if (arg >= PyTuple_GET_SIZE(keys)) goto invalid;
+-            key = PyTuple_GET_ITEM(keys, arg);
+-            if (!PyUnicode_CheckExact(key)) goto invalid;
+-            PyObject *v = PyDict_GetItemWithError(row, key);
+-            if (!v) {
+-                if (!PyErr_Occurred()) PyErr_SetObject(PyExc_KeyError, key);
+-                return NULL;
+-            }
+-            if (!parse(v, &stack[top])) break;
+-            top++;
+-        }
+-        else {
+-            if (top < 2 || op > DIV || arg) goto invalid;
+-            if (!binary(op, stack[top-2], stack[top-1], &stack[top-2])) break;
+-            top--;
+-        }
+-    }
++    pc = execute(0, code, size, 0, row, keys, stack, &top);
++#ifdef WEAVE_HANDOFF_AUDIT
++    if (probe && pc >= 0 && top && stack[top-1].denominator != 1)
++        return Py_BuildValue("(siii)", "handoff", pc, top, (int)stack[top-1].denominator);
++#endif
++    if (pc >= 0 && pc < size/2 && top && stack[top-1].denominator != 1)
++        pc = continue_ratios(code, size, pc, row, keys, stack, &top);
++    if (pc == INVALID) goto invalid;
++    if (pc == ERROR) return NULL;
+     if (pc != size/2) {
+         if (probe) return Py_BuildValue("(sii)", "promote", pc, top);
+         return resume(plan, row, pc, stack, top);

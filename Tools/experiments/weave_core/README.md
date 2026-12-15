@@ -1,5 +1,7 @@
 # Weave Core
 
+[Progressive division](HANDOFF.md) enters scaled-ratio execution only when a residual denominator survives.
+
 [Variable radix and scaled ratios](RATIO.md) explore exact nonterminating division in a 16-byte slot.
 
 [Native exact decimals](DECIMAL.md) keep short decimal arithmetic in machine integers and resume with rationals when needed.

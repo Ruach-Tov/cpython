@@ -1,0 +1,6 @@
+case,baseline_ns,direct_ns,guarded_ns,vs_baseline,min_cpu,max_cpu,setup_us
+products,13649,315,440,30.459,30.245,30.689,412.63
+products miss,269,267,354,0.774,0.761,0.79,412.63
+products cancel,293,302,469,0.657,0.604,0.686,412.63
+sum,10125,423,582,17.274,16.145,18.103,277.61
+sum miss,9967,9652,10147,0.963,0.921,0.991,277.61

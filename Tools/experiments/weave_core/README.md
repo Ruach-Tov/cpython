@@ -1,5 +1,7 @@
 # Weave Core
 
+[Numeric prover](NUMERIC_PROVER.md) selects guarded exact arithmetic plans using signed zero and decimal divisibility.
+
 [Expression graphs](GRAPH.md) share ordered exact subexpressions and test the limits of factoring.
 
 [Guarded algebra](ALGEBRA.md) eliminates exact arithmetic while retaining field validation and zero checks.

@@ -22,7 +22,7 @@
      if (!PyDict_CheckExact(row) || !PyBytes_CheckExact(words) ||
          !PyTuple_CheckExact(keys) || !PyLong_CheckExact(kind)) goto invalid;
      long sink = PyLong_AsLong(kind);
-@@ -357,10 +358,30 @@
+@@ -357,10 +358,34 @@
      if (pc == INVALID) goto invalid;
      if (pc == ERROR) return NULL;
      if (pc != size/2) {
@@ -33,6 +33,10 @@
 +            PyObject *copy = snapshot(self,row);
 +            if (copy) {
 +                history->rescued++;
++                if (history->observe) {
++                    Py_DECREF(copy);
++                    return resume(plan, row, pc, stack, top);
++                }
 +                if (history->automatic) {
 +                    if (history->streak < 5) history->streak++;
 +                    history->left = (1u << history->streak) - 2;
@@ -54,7 +58,7 @@
      Number result = stack[0];
      int finish = sink == RATIONAL ||
          (sink == BINARY32 && (result.exponent < -18 || result.exponent > 18));
-@@ -384,14 +405,15 @@
+@@ -384,14 +409,15 @@
  }
  
  static PyMethodDef methods[] = {

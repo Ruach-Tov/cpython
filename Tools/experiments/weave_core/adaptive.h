@@ -3,7 +3,7 @@
 /* Per-binding history affects scheduling only. No row survives dispatch. */
 typedef struct {
     unsigned int burst, left;
-    int disabled, automatic, always;
+    int disabled, automatic, always, observe;
     unsigned int streak;
     unsigned long long native, rescued, early, missed;
 } History;
@@ -63,7 +63,7 @@ stats(PyObject *module, PyObject *fn)
     History *h = PyCapsule_GetPointer(PyTuple_GET_ITEM(self,6), HISTORY_NAME);
     if (!h) return NULL;
     return Py_BuildValue("{sK,sK,sK,sK,sI}", "native",h->native,
-                         "rescued",h->rescued,"early",h->early,
+                         h->observe ? "eligible" : "rescued",h->rescued,"early",h->early,
                          "missed",h->missed,"remaining",h->left);
 }
 
@@ -74,7 +74,7 @@ make(PyObject *module, PyObject *args)
     int burst;
     if (!PyArg_ParseTuple(args,"OOOOOOi",&a,&b,&keys,&bounds,&first,&second,&burst))
         return NULL;
-    if (burst< -3 || !PyTuple_CheckExact(keys) || !PyBytes_CheckExact(bounds) ||
+    if (burst< -4 || !PyTuple_CheckExact(keys) || !PyBytes_CheckExact(bounds) ||
         PyTuple_GET_SIZE(keys)>16 || PyBytes_GET_SIZE(bounds)!=25*PyTuple_GET_SIZE(keys))
         goto invalid;
     for (Py_ssize_t i=0;i<PyTuple_GET_SIZE(keys);i++) {
@@ -85,6 +85,7 @@ make(PyObject *module, PyObject *args)
     h->disabled = burst == -1;
     h->automatic = burst == -2;
     h->always = burst == -3;
+    h->observe = burst == -4;
     h->burst = burst < 0 ? 0 : burst;
     PyObject *capsule = PyCapsule_New(h,HISTORY_NAME,release_history);
     if (!capsule) { PyMem_Free(h); return NULL; }

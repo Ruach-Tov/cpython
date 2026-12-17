@@ -3,7 +3,6 @@ from decimal import Decimal as D, ROUND_HALF_EVEN
 from statistics import median
 from time import process_time_ns
 import os
-import sympy as sp
 import algebra
 import expression_graph
 from math_fixtures import fixtures
@@ -61,6 +60,7 @@ def plans(expr,sink):
 
 
 if __name__ == '__main__':
+    import sympy as sp
     print('case,before_us,after_us,ratio,min_cpu,max_cpu')
     amort = plans('float(p)-(float(m)-float(p)*float(r))','str')
     assert schedule(amort[1]) == schedule(None)

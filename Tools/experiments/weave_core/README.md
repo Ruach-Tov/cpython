@@ -1,5 +1,7 @@
 # Weave Core
 
+[Affine recurrences](RECURRENCE.md) carry rounded fixed-point state through a native loop and emit formatted rows.
+
 [Restoration costs](RESTORE.md) separates database access from plan setup and compares SQLite with Berkeley DB.
 
 [Persistent learning](PERSISTENCE.md) tests reuse of proved exact plans across interpreters with an optional SQLite companion store.

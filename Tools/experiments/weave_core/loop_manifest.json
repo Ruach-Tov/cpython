@@ -1,0 +1,63 @@
+{
+  "source": "bf750fe7594b56f1fb3b99663bcecf399c38e1612eb33ae7ac825045bb50f3ce",
+  "mortgage": {
+    "split": "development",
+    "inputs": "1db44e125ce7b42ab77dc0032322c589248288afc99934070497bd9ade99308f",
+    "outputs": "9f88c39321f119d624cb821fe8d71b711b8db2bc38cd09acea399919a708c9a4",
+    "length": 360
+  },
+  "savings": {
+    "split": "development",
+    "inputs": "7fb84a56755ade5d55a2a6c5df74283bc6936c414f04b1a7aa019d3f7a00e92e",
+    "outputs": "5aa5b5cdd768e49e1139293bf2b78abff50ce76d7582952343b77fe0a3764179",
+    "length": 240
+  },
+  "moving_average": {
+    "split": "development",
+    "inputs": "d2586a8ad8d6d2d4e28383a5e7f068dde0819f30f8afdc2230aa3f1c8baab280",
+    "outputs": "3f477c3872197928284b5a555bdf0a32c0ac257a88e392a023c3f4cb3713a12b",
+    "length": 512
+  },
+  "population": {
+    "split": "holdout",
+    "inputs": "b55ff625e90af80e8375649b1f562586ce62274692bd636fbbce32286166cf85",
+    "outputs": "f63e795354f2ee19778c5b7aeacc67e7917b4e53b779a4e004676f50b7044e53",
+    "length": 200
+  },
+  "cooling": {
+    "split": "holdout",
+    "inputs": "f22eb49d83bacf9bd8a769c9b2b229401be15a23d2be5087408af87f05062b2c",
+    "outputs": "cd8bd2a393d7867061571764fa41c093634e02745b7e2f3e0e3a1dc03dbdf2b6",
+    "length": 512
+  },
+  "portfolio": {
+    "split": "holdout",
+    "inputs": "35b1be4bd156f7f884205166488b71cdf77f11af2e6a560b6effd5432e265ead",
+    "outputs": "73a5ef2673662284a91b0eb1a0ed1a33de5aac9ebb2bc26fedfdf6aeb4e5098c",
+    "length": 360
+  },
+  "fibonacci": {
+    "split": "holdout",
+    "inputs": "785fdbc99b5095542b8ab47d7d53ee56dfe742dfae84c3ce00de5ca0f247dc39",
+    "outputs": "9b9ee9f4f671106258ab586773c89fe0507e0126db39d252283cf9cb83614fa0",
+    "length": 500
+  },
+  "pid": {
+    "split": "holdout",
+    "inputs": "ee4c6e38593a4646cf3bb71f9f6c5ce79c206f2b1ce18f61487da9a915f93482",
+    "outputs": "5e48e6145dcd31881038e6c6d1cd40ce9ccd314891ad2e48daaea4ffa0dc00e1",
+    "length": 512
+  },
+  "recurrent_net": {
+    "split": "holdout",
+    "inputs": "c867c0001fdb2a07107d390f0b7e22afc77cbdada8850d29b288a0ff91c81676",
+    "outputs": "bbb08b7ab73860d7ec1034079bfc5a4201319e77e3886c503023b6f8a8e8751e",
+    "length": 512
+  },
+  "bubble_sort": {
+    "split": "control",
+    "inputs": "c8ef64b616f595d8c1758130d1697f318072191e61ff7856c0c4f83e165dff92",
+    "outputs": "fd1338b1c18361be43d7e9867cbf1333623e93b30c51e5d53a48412f7d441d2e",
+    "length": 112
+  }
+}

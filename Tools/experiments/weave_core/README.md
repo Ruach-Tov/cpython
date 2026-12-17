@@ -1,5 +1,7 @@
 # Weave Core
 
+[Persistent learning](PERSISTENCE.md) tests reuse of proved exact plans across interpreters with an optional SQLite companion store.
+
 [Weave research compendium](../../../Doc/weave/README.md) collects the draft chapters and publication plan.
 
 [Three-way scheduling](TIERS.md) selects direct execution, fused inputs or a proved rewrite for a batch.

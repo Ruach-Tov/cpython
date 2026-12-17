@@ -51,13 +51,17 @@ def alternative(source,fields,p):
 def choose(source,domains,rows,*,destination='str'):
     """Return a callable and decision. Predictions never authorize a substitution."""
     p = graph.compile_numeric(source,policy='exact',destination=destination)
+    return _choose(p, source, domains, rows)
+
+
+def _choose(p, source, domains, rows, history=None):
     note = Decision()
     words = len(p.code)
     if (not p.native_spec or words>31 or
             any(op not in ('FLOAT','ADD','MUL') for op,_ in p.code)):
         note.tier,note.reason = 'original','unsupported'
         return p,note
-    if type(rows) not in (list,tuple) or len(rows)<96:
+    if type(rows) not in (list,tuple) or len(rows)<(8 if history is not None else 96):
         return direct(p),note
     keys = p.native_spec[1]
     if type(domains) is not dict or any(type(domains.get(k)) is not Domain for k in keys):
@@ -82,7 +86,11 @@ def choose(source,domains,rows,*,destination='str'):
     spill = max(0,note.promotions-1)*min(40000,2000*words)
     arithmetic = 6*repeated*note.accepted if repeated>=2 else 0
     note.forecast_ns = n*(spill+arithmetic)//note.samples
-    if note.forecast_ns>note.budget_ns:
+    if history is not None:
+        fn = history.select(note, n)
+        if fn is not None:
+            return fn,note
+    elif note.forecast_ns>note.budget_ns:
         fn,text = alternative(source,fields,p)
         if fn is not None:
             note.tier,note.reason,note.expression = 'rewrite','promotion' if spill else 'reuse',text

@@ -222,6 +222,14 @@ def prove(source,alternative,domains,*,destination='str'):
     domains = dict(domains)
     a,b = (graph.compile_numeric(s,policy='exact',destination=destination)
            for s in (source,alternative))
+    return _prove_compiled(a, b, domains)
+
+
+def _prove_compiled(a, b, domains):
+    """Rebuild both polynomials using the two already parsed exact plans."""
+    if a.destination != b.destination:
+        raise ValueError('different destinations')
+    destination = a.destination
     p,x = analyze(a,domains)
     q,y = analyze(b,domains)
     if p!=q:

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 import tier_plan as tier
+from numeric_prover import _prove_compiled
 
 try:
     import sqlite3
@@ -81,7 +82,8 @@ class Session:
                 return
             mode = 'ro'
         else:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            if not self.path.parent.is_dir():
+                self.path.parent.mkdir(parents=True, exist_ok=True)
             mode = 'rwc'
         # Path.as_uri imports urllib.request (including HTTP and email parsers)
         # on this build. SQLite accepts a path directly for ordinary opens.
@@ -97,16 +99,21 @@ class Session:
             self.db = sqlite3.connect(self.path, timeout=0.05)
         db = self.db
         db.execute('PRAGMA trusted_schema=OFF')
-        db.execute('PRAGMA foreign_keys=ON')
-        if mode == 'rwc':
+        self.status = mode
+        # Try the projection first. A settled hit needs no schema writes.
+        try:
+            row = db.execute("""
+                SELECT e.forecast_ns, s.candidate FROM programs p
+                JOIN evidence e ON e.program=p.id
+                LEFT JOIN searches s ON s.program=p.id
+                WHERE p.id=? AND p.assumptions=?""",
+                (self.key, self.spec)).fetchone()
+        except sqlite3.OperationalError as exc:
+            if mode != 'rwc' or not str(exc).startswith('no such table:'):
+                raise
             for sql in SCHEMA:
                 db.execute(sql)
-        self.status = mode
-        row = db.execute("""
-            SELECT e.forecast_ns, s.candidate FROM programs p
-            JOIN evidence e ON e.program=p.id
-            LEFT JOIN searches s ON s.program=p.id
-            WHERE p.id=? AND p.assumptions=?""", (self.key, self.spec)).fetchone()
+            return
         if row:
             credit, text = row
             if type(credit) is int and credit >= 0:
@@ -121,8 +128,7 @@ class Session:
                                            destination=self.plan.destination)
             if not supported(p):
                 return None
-            q = tier.prove(self.source, self.candidate, self.fields,
-                           destination=self.plan.destination)
+            q = _prove_compiled(self.plan, p, self.fields)
             if q.selected or (q.safe and q.after[-1].status == tier.NATIVE
                               and len(p.code) < len(self.plan.code)):
                 return q.bind(burst='fused')
@@ -191,6 +197,7 @@ class Session:
             learning = self.dirty or self.candidate is None
             if (learning and exc is None and self.delta[0] and not sys.dont_write_bytecode
                     and self.status == 'rwc'):
+                self.db.execute('PRAGMA foreign_keys=ON')
                 with self.db as db:
                     db.execute('INSERT OR IGNORE INTO programs VALUES (?,?)',
                                (self.key, self.spec))

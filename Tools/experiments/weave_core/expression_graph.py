@@ -50,6 +50,17 @@ class Graph:
             pc += 1
 
 
+class _GraphNumeric(algebra.original.Numeric):
+    """Share Python continuations with the base evaluator, switch native loops."""
+    __slots__ = ()
+
+    def __call__(self, row):
+        return self._run(self, row, self.native_spec, False)
+
+    def probe(self, row):
+        return self._run(self, row, self.native_spec, True)
+
+
 def compile_numeric(source, *, policy=None, destination='str'):
     plan = algebra.compile_numeric(source,policy=policy,destination=destination)
     if (plan.policy!='exact' or not plan.native_spec or not sys._is_gil_enabled()
@@ -69,15 +80,17 @@ def compile_numeric(source, *, policy=None, destination='str'):
     for origin,slot,start,end in schedule:
         patched[2*origin] |= SAVE
         patched[2*start:2*start+2] = bytes([REUSE+order[slot],end-start])
-    from graph_native import numeric_plan as engine
-    return engine.Numeric(plan.code,plan.policy,destination,plan.demand,
+    if not hasattr(_GraphNumeric, '_run'):
+        from graph_native import _weave_decimal
+        _GraphNumeric._run = staticmethod(_weave_decimal.run)
+    return _GraphNumeric(plan.code,plan.policy,destination,plan.demand,
                           (bytes(patched),keys,sink))
 
 
 def explain(plan):
     dag = Graph.build(plan.code)
     lines = [f'{len(plan.code)} words, {len(dag.nodes)} distinct ordered nodes']
-    if not plan.native_spec or type(plan).__module__ != 'graph_native.numeric_plan':
+    if not plan.native_spec or type(plan) is not _GraphNumeric:
         return '\n'.join(lines+[algebra.explain(plan)])
     words = plan.native_spec[0]
     pc = slot = 0

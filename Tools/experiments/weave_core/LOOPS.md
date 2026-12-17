@@ -46,3 +46,46 @@ Run from the Weave Core directory in the recurrence environment.
 "$W" bench_loops.py > local-baseline.csv
 "$W" inspect_loops.py
 ```
+
+## Follow-up on varying inputs
+
+After the [initial audit](https://github.com/Ruach-Tov/cpython/commit/3afd1b0d6f54e6281298ec69fc449388d57b7d67),
+we added a coefficient for the current sample. The audit now handles
+5 of 9 kernels and 1,824 steps. The moving average was a known development
+case. This is an offline source experiment under the same assumptions as
+above. No ordinary Python function is replaced automatically.
+
+The audit accepts a tuple of exact integers, carries a state coefficient,
+sample coefficient and offset through the expression, and rejects nonlinear
+cross-products. It clears the denominators once. At weight 1/8, both
+x + w(s − x) and (1 − w)x + ws give the same four integers (7, 1, 0, 8).
+The runner uses Python integers and rounds ties to even at each step.
+A bound plan fixes the coefficients and checks new samples while consuming
+them. A caller must rebind when constants change.
+
+[Paired timings](input_scan.csv) on one pinned CPU, medians in microseconds.
+The original uses Fraction and round. Inspection includes fetching source,
+AST analysis, input checks, binding and execution in an already running
+interpreter. Bound execution reuses the plan. All paths build the result
+list. Each of six orders ran five times after warmup. Inputs shorter than
+512 use prefixes and the largest repeats the same tuple eight times.
+
+| Samples | Original | Inspect each call | Bound | Paired speedup incl. inspection | Paired speedup bound |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 20.42 | 120.17 | 2.28 | 0.18× | 9.25× |
+| 64 | 147.56 | 129.61 | 12.91 | 1.15× | 11.37× |
+| 512 | 1214.74 | 255.86 | 95.28 | 4.83× | 12.95× |
+| 4096 | 9745.81 | 1071.29 | 707.33 | 9.04× | 13.72× |
+
+At 512 samples the middle half of paired ratios was 4.15–5.30× including
+inspection and 12.36–13.87× bound. At 64 samples the inspection interval
+crossed parity (0.92–1.27×). These are descriptive quartiles. No native
+stream kernel, float equivalence or general application speedup is implied.
+The [checks](check_input_scan.py) include 61,992 additional step comparisons.
+
+```bash
+"$W" freeze_loops.py
+"$W" inspect_loops.py
+"$W" check_input_scan.py
+"$W" bench_input_scan.py > local-input-scan.csv
+```

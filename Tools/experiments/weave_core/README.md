@@ -1,5 +1,7 @@
 # Weave Core
 
+[Loop ensemble](LOOPS.md) freezes nine recurrence kernels and a sorting control before the first structural audit.
+
 [Affine recurrences](RECURRENCE.md) carry rounded fixed-point state through a native loop and emit formatted rows.
 
 [Restoration costs](RESTORE.md) separates database access from plan setup and compares SQLite with Berkeley DB.

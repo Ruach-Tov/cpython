@@ -1,4 +1,4 @@
-"""Opt-in diagnostics for permutation and pairwise reductions in the command-line script."""
+"""Opt-in diagnostics for permutation, pairwise and window reductions in the command-line script."""
 import ast
 from . import walk
 from itertools import permutations
@@ -70,6 +70,14 @@ def instrument(tree, filename, namespace, explain=True):
             if explain:
                 report(location, f'uniform permutation average | estimated width {plan.model.width}'
                                  f' | try reduction at n >= {plan.crossover}')
+        elif window_syntax(fn):
+            candidates += 1
+            from .windows import recognize
+            runner = recognize(fn, location if explain else None)
+            if runner is None:
+                if explain:
+                    report(location, 'original Python | unsupported window expression')
+                continue
         elif pair_syntax(fn):
             candidates += 1
             from .moments import recognize
@@ -86,8 +94,9 @@ def instrument(tree, filename, namespace, explain=True):
         helper = f'_@weave:{fn.lineno}'
         temp = '_@weave:result'
         namespace[helper] = runner
-        arg = ast.Name(id=fn.args.args[0].arg, ctx=ast.Load())
-        call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=[arg], keywords=[])
+        arity = 2 if window_syntax(fn) else 1
+        args = [ast.Name(id=a.arg, ctx=ast.Load()) for a in fn.args.args[:arity]]
+        call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=args, keywords=[])
         save = ast.NamedExpr(target=ast.Name(id=temp, ctx=ast.Store()), value=call)
         test = ast.Compare(left=save, ops=[ast.IsNot()], comparators=[ast.Constant(None)])
         done = ast.Return(value=ast.Name(id=temp, ctx=ast.Load()))
@@ -108,6 +117,9 @@ def specialize(source):
         return None
     if len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef):
         return None
+    if window_syntax(tree.body[0]):
+        from .windows import recognize
+        return recognize(tree.body[0])
     if pair_syntax(tree.body[0]):
         from .moments import recognize
         return recognize(tree.body[0])
@@ -136,5 +148,14 @@ def pair_syntax(fn):
                                        args=[ast.GeneratorExp(generators=[_, _])]))]:
             return True
         case [ast.Assign(), ast.For(body=[ast.For()]), ast.Return()]:
+            return True
+    return False
+
+
+def window_syntax(fn):
+    if len(fn.args.args) != 2:
+        return False
+    match fn.body:
+        case [ast.Return(ast.ListComp())] | [ast.Assign(), ast.For(), ast.Return()]:
             return True
     return False

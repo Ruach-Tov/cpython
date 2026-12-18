@@ -1,5 +1,7 @@
 # Weave Support
 
+[Moving windows](WINDOWS.md) derives a running sum for integer signals and moving averages.
+
 [Triangular iteration](TRIANGLES.md) derives diagonal corrections and running sums for ordered data.
 
 [Pairwise integer polynomials](MOMENTS.md) shows how Weave derives and explains linear-time power sums.

@@ -229,3 +229,48 @@ def explain(binding):
                       'Arithmetic  signed 64-bit with exact integer continuation',
                       'On decline  discard private output and replay in Python'])
     return '\n'.join(lines)
+
+
+def inferred(source, destination, expressions, where, comparisons, attributes):
+    """Build a native-only reader. The caller retains the original Python body."""
+    from .readers import decoder_for
+    from dataclasses import replace
+
+    projection = project(*[(str(i), 'int', expr) for i, expr in enumerate(expressions)],
+                         where=where)
+    plan = projection.plan
+    if comparisons:
+        tests = tuple((plan.paths.index((key,)), op, rhs)
+                      for key, (op, rhs) in comparisons.items())
+        program = _unified.compile(plan.edges, plan.code, -1, True, plan.roots,
+                                   plan.graph, tests)
+        plan = replace(plan, program=program)
+    spec = None
+    if destination != 'sum':
+        code = bytes(b for _, slot in projection.columns for b in (INTEGER_RESULT, slot))
+        spec = (), code, -1 if destination == 'list' else -2, 0
+    if source == 'dict':
+        def read(rows):
+            return _unified.records(plan.program, rows, spec)
+    elif source == 'xml':
+        mask = sum(1 << i for i, (key,) in enumerate(plan.paths) if key in attributes)
+
+        def read(doc):
+            target = _unified.target(plan.program, 'row', mask, spec)
+            parser = _xml.XMLParser(target=target)
+            parser._select_text(_unified.TEXT, True)
+            parser._select_events(_unified.EVENTS)
+            return ET.fromstring(doc, parser=parser)
+    elif spec is None:
+        read = getattr(plan, source)().native
+    elif source == 'json':
+        read = decoder_for(plan.program, _emit=spec).decode
+    elif source == 'csv':
+        headers = tuple(path[0] for path in plan.paths)
+
+        def read(doc):
+            return _unified._csv_matrix(plan.program, doc, headers,
+                                        csv.field_size_limit(), spec)
+    else:
+        raise ValueError('unknown source')
+    return Binding(projection, source, destination, read).native

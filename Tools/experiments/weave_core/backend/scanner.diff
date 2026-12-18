@@ -329,7 +329,7 @@
 +                    put_integer(demand, slot, memo->integer);
 +                else if (val && memo->capture == CAP_VALID)
 +                    mark_checked(demand, slot);
-+                else if (val && memo->capture == CAP_BOOLEAN && PyBool_Check(val))
++                else if (val && memo->capture == CAP_BOOLEAN && PyBool_Check(val) && !(memo->matrix && (memo->matrix->direct & BIT(slot))))
 +                    put_integer(demand, slot, val == Py_True);
 +                else if (val && memo->capture == CAP_SPAN) {
 +                    memo->offsets[slot] = idx;

@@ -21,6 +21,8 @@ typedef struct {
     PyObject *owner;
     Decision *table;
     uint8_t stride[DEMAND_SLOTS];
+    uint8_t comparison[DEMAND_SLOTS];  /* zero for truth, otherwise Py_* + 1 */
+    int64_t threshold[DEMAND_SLOTS];
     int count, outputs, size, product, guard, withdraw;
     uint32_t checks, tests, operands[OUTPUTS], zero_if[OUTPUTS];
     uint16_t start[OUTPUTS+1];
@@ -49,6 +51,24 @@ typedef struct {
 #else
 #  define COUNT(row, field) ((void)0)
 #endif
+
+/* Keep the original integer for arithmetic. Only the decision table
+   consumes the predicate bit, including when a duplicate replaces a key. */
+static inline int
+test_value(const Program *p, int slot, int64_t value)
+{
+    int op = p->comparison[slot];
+    if (!op) return value != 0;
+    int64_t rhs = p->threshold[slot];
+    switch (op - 1) {
+        case Py_LT: return value < rhs;
+        case Py_LE: return value <= rhs;
+        case Py_EQ: return value == rhs;
+        case Py_NE: return value != rhs;
+        case Py_GT: return value > rhs;
+        default: return value >= rhs;
+    }
+}
 
 /* Evaluate the continuations bottom up, once per change in known tests.
    A later false in (a and b) can retire payloads before a arrives.
@@ -83,7 +103,7 @@ decide(Row *r)
         const uint8_t *node = p->graph[i];
         unsigned slot = node[0], lo = node[1], hi = node[2];
         if ((r->seen & ~r->invalid) & BIT(slot)) {
-            unsigned next = r->values[slot] ? hi : lo;
+            unsigned next = test_value(p, slot, r->values[slot]) ? hi : lo;
             outcomes[i+2] = outcomes[next];
             waiting[i+2] = waiting[next];
         }
@@ -121,7 +141,7 @@ forget(Row *r, uint32_t mask)
     while (old) {
         int i = __builtin_ctz(old);
         old &= old - 1;
-        r->index -= r->p->stride[i] * (1 + (r->values[i] != 0));
+        r->index -= r->p->stride[i] * (1 + test_value(r->p, i, r->values[i]));
         r->dirty = 1;
     }
     r->seen &= ~mask;
@@ -150,7 +170,7 @@ static inline void
 put_integer(Row *t, int slot, int64_t value)
 {
     if (t->p->tests & BIT(slot)) {
-        t->index += t->p->stride[slot] * (1 + (value != 0));
+        t->index += t->p->stride[slot] * (1 + test_value(t->p, slot, value));
         t->dirty = 1;
     }
     else COUNT(t, stored);

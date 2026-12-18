@@ -1664,14 +1664,22 @@ weave_record_candidate(stmt_ty fn)
     expr_ty item;
     if (n <= 2) {
         expr_ty call = asdl_seq_GET(body, n-1)->v.Return.value;
-        if (!call || weave_sum_cost(call, 0) != 2) {
-            return 0;
+        if (call && call->kind == ListComp_kind) {
+            if (asdl_seq_LEN(call->v.ListComp.generators) != 1) {
+                return 0;
+            }
+            item = call->v.ListComp.elt;
         }
-        expr_ty gen = asdl_seq_GET(call->v.Call.args, 0);
-        if (asdl_seq_LEN(gen->v.GeneratorExp.generators) != 1) {
-            return 0;
+        else {
+            if (!call || weave_sum_cost(call, 0) != 2) {
+                return 0;
+            }
+            expr_ty gen = asdl_seq_GET(call->v.Call.args, 0);
+            if (asdl_seq_LEN(gen->v.GeneratorExp.generators) != 1) {
+                return 0;
+            }
+            item = gen->v.GeneratorExp.elt;
         }
-        item = gen->v.GeneratorExp.elt;
     }
     else {
         stmt_ty loop = asdl_seq_GET(body, n-2);
@@ -1679,13 +1687,36 @@ weave_record_candidate(stmt_ty fn)
             return 0;
         }
         stmt_ty update = asdl_seq_GET(loop->v.For.body, 0);
+        if (update->kind == If_kind && asdl_seq_LEN(update->v.If.body) == 1) {
+            update = asdl_seq_GET(update->v.If.body, 0);
+        }
         if (update->kind != AugAssign_kind || update->v.AugAssign.op != Add) {
             return 0;
         }
         item = update->v.AugAssign.value;
     }
+    if (item->kind == Tuple_kind && asdl_seq_LEN(item->v.Tuple.elts)) {
+        item = asdl_seq_GET(item->v.Tuple.elts, 0);
+    }
     if (item->kind == BinOp_kind) {
         item = item->v.BinOp.left;
+    }
+    if (item->kind == Call_kind && item->v.Call.func->kind == Name_kind &&
+        PyUnicode_CompareWithASCIIString(item->v.Call.func->v.Name.id, "int") == 0 &&
+        asdl_seq_LEN(item->v.Call.args) == 1) {
+        item = asdl_seq_GET(item->v.Call.args, 0);
+        if (item->kind == Call_kind && item->v.Call.func->kind == Attribute_kind) {
+            PyObject *attr = item->v.Call.func->v.Attribute.attr;
+            return PyUnicode_CompareWithASCIIString(attr, "findtext") == 0 ||
+                   PyUnicode_CompareWithASCIIString(attr, "get") == 0;
+        }
+        if (item->kind == Attribute_kind) {
+            item = item->v.Attribute.value;
+            if (item->kind == Call_kind && item->v.Call.func->kind == Attribute_kind) {
+                return PyUnicode_CompareWithASCIIString(
+                    item->v.Call.func->v.Attribute.attr, "find") == 0;
+            }
+        }
     }
     return item->kind == Subscript_kind &&
            item->v.Subscript.value->kind == Name_kind &&

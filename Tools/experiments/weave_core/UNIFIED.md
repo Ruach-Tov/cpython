@@ -96,7 +96,7 @@ Keys must be ASCII Python identifiers excluding keywords. Inputs are exact lists
 or tuples of dictionaries, or a JSON array string passed to json.loads.
 Use trusted scripts with standard modules and stable inputs. When native reading
 declines, the original function runs without Core's explicit int conversion.
-Filters, projection lists, CSV and XML loops remain outside this recognizer.
+The following section extends these forms to filters, lists, CSV and XML.
 
 Run the [differential tests](integration/check_records.py) and
 [warm benchmark](integration/bench_records.py) from the repository root.
@@ -106,6 +106,96 @@ Run the [differential tests](integration/check_records.py) and
 ./python -I Tools/experiments/weave_core/integration/bench_records.py
 ./python -I -X weave=on Tools/experiments/weave_core/integration/bench_records.py
 ```
+
+## Filters, lists and text readers
+
+Rebuild the interpreter and optional package together after updating this branch.
+These are ordinary main-script functions. With `-X weave=explain`, each successful
+call reports its reader, result shape, expression and predicate.
+
+```python
+import csv
+import io
+from xml.etree import ElementTree as ET
+
+def invoice(text):
+    rows = csv.DictReader(io.StringIO(text, newline=''))
+    return [(int(r['q']), int(r['q']) * int(r['p'])) for r in rows if int(r['q']) >= 2]
+
+def cost(text):
+    rows = ET.fromstring(text).findall('row')
+    return sum(int(r.findtext('q')) * int(r.attrib['p']) for r in rows if int(r.findtext('q')) >= 2)
+
+print(invoice('q,p\n1,9\n3,7\n'))
+print(cost('<data><row p="9"><q>1</q></row><row p="7"><q>3</q></row></data>'))
+```
+
+The results are `[(3, 21)]` and `21`. A single generator sum, zero-initialized
+`+=` loop with an optional `if`, or list comprehension can select a scalar or
+produce a list of up to 16 fields or arithmetic expressions per tuple. Each
+expression reads one field or combines two fields using +, - or *. Tests can
+use truth, not, and, or, successive comprehension filters, or comparison to
+a signed 64-bit integer literal. A given field must use the same test throughout.
+The native reader validates a decision separately from the arithmetic value.
+A later duplicate JSON key can reverse a previous decision.
+
+| Input | Recognized form |
+|---|---|
+| Dictionaries | Exact list or tuple, literal keys on exact dictionaries |
+| JSON | Array string passed to json.loads |
+| CSV | csv.DictReader over io.StringIO with default dialect and optional newline='' |
+| XML | ElementTree module alias, fromstring followed by findall('row') on the root |
+
+CSV and XML fields require explicit int calls. XML accepts findtext, find(...).text,
+attrib subscripts and get for direct children or attributes. A name cannot denote
+both a child and an attribute in the same plan. The recognizer checks the standard
+bindings before dispatch. As with JSON, recognition can import the source module
+before the script runs. Keep streams, custom readers and arbitrary callbacks in Python.
+
+The list writer uses the existing numeric output path with a private Python list,
+including the exact integer continuation on overflow. Direct dictionary fields
+retain their original objects. A declined read discards any partial list and
+resumes the original function. Examples include a noninteger operand, a JSON
+boolean projected as a field, or a non-ASCII JSON list document. A repeated
+bare field in a JSON tuple stays in Python to preserve identity.
+
+### Warm filtered tuple measurements
+
+[Benchmark](integration/bench_filtered.py) · [Per-process medians](integration/filtered.csv)
+
+On this Linux x86-64 GIL build, the same script selected 512 of 1,024 rows
+and returned (quantity, quantity × price) tuples. Each process checked its
+output before timing seven batches of 50 calls. Each column gives the median
+of four process medians in microseconds, with the order below repeated twice.
+Input construction, startup and first binding are excluded. Parsing and list
+creation are included. These ratios apply to this particular workload.
+
+| Source | Off, µs | On, µs | Off / on |
+|---|---:|---:|---:|
+| Dictionary | 66.89 | 48.16 | 1.39× |
+| JSON | 338.66 | 103.90 | 3.26× |
+| CSV | 1,265.49 | 58.49 | 21.64× |
+| XML | 1,057.21 | 436.45 | 2.42× |
+
+```sh
+bench=Tools/experiments/weave_core/integration/bench_filtered.py
+./python -I -X weave=explain "$bench"
+for mode in off on on off off on on off; do
+    taskset -c 2 ./python -I -X weave="$mode" "$bench"
+done
+```
+
+Select an available CPU on your machine. The [record tests](integration/check_records.py)
+also check all 12 source and destination pairs and 10,080 seeded native comparisons.
+
+### Earlier work
+
+The [shared reader](https://github.com/Ruach-Tov/cpython/commit/6f6e7e6485b214b1c05aafcb6c8054522e2b0c0b)
+and [independent decisions](https://github.com/Ruach-Tov/cpython/commit/987ec91a35e8838b31b558b4c7f6a5cba945d32a)
+supply the basis for these plans. The separate experiments with
+[bounded UTF-8 conversion and borrowed spans](https://github.com/Ruach-Tov/cpython/commit/e32cb05a8a1b29f2711b39edd8284470064a7db6)
+and [nested HTML escaping and JSON quoting](https://github.com/Ruach-Tov/cpython/commit/a469402b122aedb47bd424a78a8800c4b38440cc)
+address output assembly. This build adds no HTML parser or automatic UTF-8 writer.
 
 ## Integration measurements
 

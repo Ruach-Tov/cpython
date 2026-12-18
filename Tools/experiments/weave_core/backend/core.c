@@ -207,8 +207,9 @@ static PyObject *
 compile_plan(PyObject *module, PyObject *args)
 {
     PyObject *edges, *code, *roots = NULL, *graph = NULL;
+    PyObject *tests = NULL;
     int guard = -1, withdraw = 1;
-    if (!PyArg_ParseTuple(args, "OO|ipOO", &edges, &code, &guard, &withdraw, &roots, &graph)) return NULL;
+    if (!PyArg_ParseTuple(args, "OO|ipOOO", &edges, &code, &guard, &withdraw, &roots, &graph, &tests)) return NULL;
     if (guard < -1 || guard >= DEMAND_SLOTS) {
         PyErr_SetString(PyExc_ValueError, "invalid predicate slot");
         return NULL;
@@ -228,6 +229,28 @@ compile_plan(PyObject *module, PyObject *args)
         PyMem_Free(p);
         if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid demand program");
         return NULL;
+    }
+    if (tests) {
+        if (!PyTuple_CheckExact(tests) || PyTuple_GET_SIZE(tests) > DEMAND_SLOTS) {
+            PyMem_Free(p);
+            PyErr_SetString(PyExc_ValueError, "invalid record comparisons");
+            return NULL;
+        }
+        for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(tests); i++) {
+            PyObject *test = PyTuple_GET_ITEM(tests, i);
+            int slot, op;
+            long long rhs;
+            if (!PyTuple_CheckExact(test) ||
+                !PyArg_ParseTuple(test, "iiL", &slot, &op, &rhs) ||
+                slot < 0 || slot >= DEMAND_SLOTS || !(p->tests & BIT(slot)) ||
+                p->comparison[slot] || op < Py_LT || op > Py_GE) {
+                PyMem_Free(p);
+                if (!PyErr_Occurred()) PyErr_SetString(PyExc_ValueError, "invalid record test");
+                return NULL;
+            }
+            p->comparison[slot] = op + 1;
+            p->threshold[slot] = rhs;
+        }
     }
     if (!compile_table(p)) {
         PyMem_Free(p);

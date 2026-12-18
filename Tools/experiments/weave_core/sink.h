@@ -73,7 +73,7 @@ records(PyObject *module, PyObject *args)
     if (bind_sink(&sink, p, spec) < 0) return NULL;
     /* A single unconditional destination gives one result per input.
        Restrict preallocation to the case where cardinality is proven. */
-    if (sink.kind == NUMERIC && p->outputs == 1 && p->roots[0] == 1) {
+    if (sink.kind == NUMERIC && sink.matrix.stride && p->outputs == 1 && p->roots[0] == 1) {
         Py_ssize_t n = PySequence_Fast_GET_SIZE(rows);
         Py_ssize_t stride = sink.matrix.stride;
         if (n > PY_SSIZE_T_MAX / stride) goto decline;
@@ -100,6 +100,16 @@ records(PyObject *module, PyObject *args)
             }
             if (d->ma_values && pos >= d->ma_values->capacity) goto decline;
             PyObject *v = d->ma_values ? d->ma_values->values[pos] : entries[pos].me_value;
+#ifdef WEAVE_LIST_OUTPUT
+            if (v && PyBool_Check(v) && (p->tests & BIT(k))) {
+                if (sink.kind == NUMERIC && sink.matrix.item < 0) sink.matrix.original[k] = v;
+                put_integer(&row, k, v == Py_True);
+                continue;
+            }
+            if (sink.kind == NUMERIC && sink.matrix.item < 0) {
+                sink.matrix.original[k] = v;
+            }
+#endif
             if (!v || !PyLong_CheckExact(v)) goto decline;
             if (p->checks & BIT(k)) {
                 if (!valid_long((PyLongObject *)v)) goto decline;

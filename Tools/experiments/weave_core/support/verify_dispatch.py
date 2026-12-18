@@ -30,7 +30,7 @@ def check():
                     assert g.trace not in (['direct'], ['original'])
         assert answers == results[f.__name__]
         if f not in w.CONTROL:
-            with patch('_weave.compiler.Matrix', side_effect=AssertionError):
+            with patch('_weave.runtime.Matrix', side_effect=AssertionError):
                 assert g(w.matrix(4, 0)) == f(w.matrix(4, 0))
                 assert g.trace == ['direct']
 

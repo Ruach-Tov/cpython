@@ -1,15 +1,11 @@
 """Estimate a warm execution crossover from source shape, once at translation."""
 import ast
-from dataclasses import dataclass
+from collections import namedtuple
 from math import factorial, perm
 
 
-@dataclass(frozen=True)
-class Cost:
-    reads: int
-    generators: int
-    width: int
-    updates: int
+class Cost(namedtuple('Cost', 'reads generators width updates')):
+    __slots__ = ()
 
     def estimates(self, n):
         """Rough nanosecond weights for small inputs on the development host."""
@@ -59,6 +55,14 @@ def term_width(expr):
             continue
         if (isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
                 and node.value.id == 'p'):
-            outer.add(ast.dump(node.slice))
+            outer.add(expression_key(node.slice))
         stack.extend(ast.iter_child_nodes(node))
     return max(width, len(outer))
+
+def expression_key(node):
+    """Compare normalized subscript expressions without rendering the AST."""
+    if isinstance(node, ast.AST):
+        return (type(node), tuple(expression_key(x) for _, x in ast.iter_fields(node)))
+    if isinstance(node, list):
+        return tuple(map(expression_key, node))
+    return node

@@ -105,6 +105,41 @@ print(decorated([1, 2]))
         self.assertEqual(log.count('unsupported permutation function'), 23)
         # One negative control has a literal replacement for the entire iterator.
 
+    def test_no_symbolic_imports(self):
+        # Direct integer averaging should need neither AST formatting nor
+        # the general rational arithmetic backend, even in explain mode.
+        self.compare(HEADER + dedent("""
+            import sys
+            before = set(sys.modules)
+            for n in (5, 6, 7):
+                for scale in (1, -(2**70), 10**160):
+                    a = tuple(tuple(scale * (i*i - j) + (i == j == 0)
+                                    for i in range(n)) for j in range(n))
+                    print(expected_cost(a).hex())
+            assert '_weave.runtime' not in sys.modules
+            assert not (set(sys.modules) - before) & {'fractions', '_colorize'}
+        """), flags=('-I', '-S'))
+        self.compare(HEADER + """
+import sys
+print(sorted(set(sys.modules) & {'fractions', '_ast_unparse', '_colorize',
+                                 '_weave.runtime', 'dataclasses'}))
+""", flags=('-I', '-S'))
+
+    def test_nearby_expressions(self):
+        for expr in ('costs[0][assignment[worker]]',
+                     'costs[worker][assignment[0]]',
+                     'costs[worker][assignment[worker]] ** 2'):
+            program = HEADER.replace('costs[worker][assignment[worker]]', expr)
+            self.compare(program + """
+a = [[i*i + 3*j for i in range(6)] for j in range(6)]
+print(expected_cost(a))
+""")
+        self.compare(HEADER.replace('for worker in range(employees)',
+                                    'for worker in range(3)') + """
+a = [[i*i + 3*j for i in range(6)] for j in range(6)]
+print(expected_cost(a))
+""")
+
     def test_other_modes(self):
         for mode in ('off', 'exact', 'preserve'):
             r = run(Path(__file__).with_name('accountant.py'), '-X', 'weave='+mode)

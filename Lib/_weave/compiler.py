@@ -1,9 +1,7 @@
 """Explicit compiler for trusted standalone Python source with standard bindings."""
 import ast
-from dataclasses import dataclass
-from fractions import Fraction
 from itertools import permutations
-from math import factorial, perm
+from math import factorial
 
 from .cost import analyze
 from .recognize import Declined, normalize as normalize_source
@@ -11,181 +9,6 @@ from .recognize import Declined, normalize as normalize_source
 
 class Unsupported(Exception):
     pass
-
-
-@dataclass(frozen=True)
-class Slot:
-    index: int
-
-
-@dataclass(frozen=True)
-class Expr:
-    op: str
-    args: tuple
-
-    def __add__(self, other):
-        return Expr('+', (self, other))
-
-    __radd__ = __add__
-
-    def __mul__(self, other):
-        return Expr('*', (self, other))
-
-    __rmul__ = __mul__
-
-    def __pow__(self, exponent):
-        if type(exponent) is not int or exponent != 2:
-            raise Unsupported
-        return self * self
-
-
-@dataclass(frozen=True)
-class Row:
-    n: int
-    row: object
-
-    def __getitem__(self, column):
-        for index in (self.row, column):
-            if type(index) is not Slot and not (
-                    type(index) is int and 0 <= index < self.n):
-                raise Unsupported
-        return Expr('read', (self.row, column))
-
-
-class Matrix:
-    def __init__(self, n):
-        self.n = n
-
-    def __len__(self):
-        return self.n
-
-    def __getitem__(self, row):
-        return Row(self.n, row)
-
-
-def maximum(x, y):
-    return Expr('max', (x, y))
-
-
-def flatten(expr):
-    """Iterative to accommodate long left-associated sums."""
-    stack = [expr]
-    while stack:
-        x = stack.pop()
-        if isinstance(x, Expr) and x.op == '+':
-            stack.extend(reversed(x.args))
-        elif type(x) is not int or x:
-            yield x
-
-
-def slots(x):
-    if isinstance(x, Slot):
-        return {x.index}
-    if isinstance(x, Expr):
-        return set().union(*(slots(v) for v in x.args))
-    if type(x) is int:
-        return set()
-    raise Unsupported
-
-
-def value(x, a, images):
-    if type(x) is int:
-        return x
-    if isinstance(x, Slot):
-        return images[x.index]
-    left, right = (value(v, a, images) for v in x.args)
-    if x.op == 'read':
-        return a[left][right]
-    if x.op == 'max':
-        return max(left, right)
-    if x.op == '+':
-        return left + right
-    if x.op == '*':
-        return left * right
-    raise Unsupported
-
-
-def linear(expr, a):
-    """Group additive terms by the sole domain position they observe."""
-    rows = {}
-    constant = 0
-    for term in flatten(expr):
-        support = slots(term)
-        if len(support) > 1:
-            return None
-        if not support:
-            constant += value(term, a, {})
-            continue
-        i, = support
-        if i not in rows:
-            rows[i] = [0] * len(a)
-        for j in range(len(a)):
-            rows[i][j] += value(term, a, {i: j})
-    return constant, rows
-
-
-def contract(left, right, n):
-    """Split the product by whether the two domain positions coincide."""
-    c, x = left
-    d, y = right
-    sx = {i: sum(row) for i, row in x.items()}
-    sy = {i: sum(row) for i, row in y.items()}
-    tx, ty = sum(sx.values()), sum(sy.values())
-    common = x.keys() & y.keys()
-    diagonal = sum(sumprod(x[i], y[i]) for i in common)
-    ans = c*d + Fraction(c*ty + d*tx + diagonal, n)
-    if n > 1:
-        cx = [sum(col) for col in zip(*x.values())]
-        cy = [sum(col) for col in zip(*y.values())]
-        distinct = tx*ty - sum(sx[i]*sy[i] for i in common)
-        distinct -= sumprod(cx, cy) - diagonal
-        ans += Fraction(distinct, n*(n-1))
-    return ans
-
-
-def sumprod(a, b):
-    return sum(x*y for x, y in zip(a, b))
-
-
-def canonical(x, labels):
-    """Rename positions in order of appearance. Uniform permutations ignore names."""
-    if type(x) is int:
-        return x
-    if isinstance(x, Slot):
-        return Slot(labels.setdefault(x.index, len(labels)))
-    if isinstance(x, Expr):
-        return Expr(x.op, tuple(canonical(v, labels) for v in x.args))
-    raise Unsupported
-
-
-def expectation(expr, a, log):
-    n = len(a)
-    if isinstance(expr, Expr) and expr.op == '*':
-        x, y = expr.args
-        left = linear(x, a)
-        right = left if x is y else linear(y, a)
-        if left is not None and right is not None:
-            log.append('coincident/distinct contraction')
-            return contract(left, right, n)
-    total = Fraction()
-    width = 0
-    cache = {}
-    for term in flatten(expr):
-        labels = {}
-        term = canonical(term, labels)
-        if term in cache:
-            total += cache[term]
-            continue
-        k = len(labels)
-        if k > 3:
-            raise Unsupported
-        width = max(width, k)
-        subtotal = sum(value(term, a, js)
-                       for js in permutations(range(n), k))
-        cache[term] = Fraction(subtotal, perm(n, k))
-        total += cache[term]
-    log.append(f'injective average, width {width}')
-    return total
 
 
 def require(ok):
@@ -197,21 +20,57 @@ def call(node, name):
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
 
 
+def unary(node, operation, argument):
+    return (call(node, operation) and not node.keywords and len(node.args) == 1
+            and isinstance(node.args[0], ast.Name) and node.args[0].id == argument)
+
+
+def is_assignment_sum(term):
+    if not (call(term, 'sum') and len(term.args) == 1):
+        return False
+    gen = term.args[0]
+    if not isinstance(gen, ast.GeneratorExp) or len(gen.generators) != 1:
+        return False
+    clause = gen.generators[0]
+    if not unary(clause.iter, 'range', 'n'):
+        return False
+    match gen.elt:
+        case ast.Subscript(value=ast.Subscript(value=ast.Name(id='a'),
+                                               slice=ast.Name(id=row)),
+                           slice=ast.Subscript(value=ast.Name(id='p'),
+                                               slice=ast.Name(id=position))):
+            return row == position == clause.target.id
+    return False
+
+
 def translate(source, automatic):
     """Accept n=len(a), zero accumulators, one uniform loop and normalized outputs."""
     tree = ast.parse(source)
     require(len(tree.body) == 1 and isinstance(tree.body[0], ast.FunctionDef))
     fn = tree.body[0]
-    require(not fn.decorator_list and ast.unparse(fn.args) == 'a')
-    require(len(fn.body) >= 4 and ast.unparse(fn.body[0]) == 'n = len(a)')
+    # The normalizer generates this fixed signature and loop header.
+    match fn.args:
+        case ast.arguments(posonlyargs=[], args=[ast.arg(arg='a', annotation=None)],
+                           vararg=None, kwonlyargs=[], kwarg=None, defaults=[]):
+            pass
+        case _:
+            raise Unsupported
+    require(not fn.decorator_list and len(fn.body) >= 4)
+    match fn.body[0]:
+        case ast.Assign(targets=[ast.Name(id='n')], value=value):
+            require(unary(value, 'len', 'a'))
+        case _:
+            raise Unsupported
     loop, ret = fn.body[-2:]
     require(isinstance(loop, ast.For) and not loop.orelse
-            and ast.unparse(loop.target) == 'p'
-            and ast.unparse(loop.iter) == 'permutations(range(n))'
+            and isinstance(loop.target, ast.Name) and loop.target.id == 'p'
+            and call(loop.iter, 'permutations') and not loop.iter.keywords
+            and len(loop.iter.args) == 1 and unary(loop.iter.args[0], 'range', 'n')
             and isinstance(ret, ast.Return))
     accum = set()
     for init in fn.body[1:-2]:
-        require(isinstance(init, ast.Assign) and ast.unparse(init.value) == '0')
+        require(isinstance(init, ast.Assign) and isinstance(init.value, ast.Constant)
+                and type(init.value.value) is int and init.value.value == 0)
         for t in init.targets:
             require(isinstance(t, ast.Name))
             accum.add(t.id)
@@ -263,7 +122,7 @@ def translate(source, automatic):
         if call(node, 'Fraction'):
             require(len(node.args) == 2 and not node.keywords
                     and isinstance(node.args[0], ast.Name) and node.args[0].id in accum
-                    and ast.unparse(node.args[1]) == 'factorial(n)')
+                    and unary(node.args[1], 'factorial', 'n'))
             return ast.Call(ast.Name('Fraction', ast.Load()), [node.args[0]], [])
         if isinstance(node, ast.Constant) and type(node.value) is int:
             return node
@@ -272,14 +131,23 @@ def translate(source, automatic):
         node.left, node.right = normalize(node.left), normalize(node.right)
         return node
 
+    # For each row i, p[i] visits each column (n-1)! times. Summing
+    # all entries and dividing once by n gives the same integer ratio.
+    row_mean = False
+    if (len(loop.body) == 1 and isinstance(ret.value, ast.Call)
+            and len(ret.value.args) == 2 and len(accum) == 1):
+        match loop.body[0]:
+            case ast.AugAssign(value=ast.Call(args=[term])):
+                row_mean = is_assignment_sum(term)
     model = analyze(loop) if automatic else None
     ret.value = normalize(ret.value)
     loop.iter = ast.Name('_sample', ast.Load())
-    return compile(ast.fix_missing_locations(tree), '<support>', 'exec'), fn.name, model
+    return compile(ast.fix_missing_locations(tree), '<support>', 'exec'), fn.name, model, row_mean
 
 
 def compile_source(source, *, automatic=True):
     """Trusted source only. Calls expose the chosen path through run.trace."""
+    from fractions import Fraction
     env = dict(permutations=permutations, factorial=factorial, Fraction=Fraction)
     exec(source, env)
     tree = ast.parse(source)
@@ -293,7 +161,7 @@ def compile_tree(tree, original, *, automatic=True):
     divide = False
     try:
         normalized, divide = normalize_source(tree)
-        code, name, model = translate(normalized, automatic)
+        code, name, model, row_mean = translate(normalized, automatic)
     except (Unsupported, Declined):
         code = model = normalized = None
     crossover = model.crossover() if model else 0
@@ -307,6 +175,10 @@ def compile_tree(tree, original, *, automatic=True):
         if (code and builtin and a
                 and all((type(row) is tuple or type(row) is list) and len(row) == len(a)
                         and all(type(x) is int for x in row) for row in a)):
+            if divide and row_mean:
+                run.trace = ['injective average, width 1']
+                return sum(map(sum, a)) / len(a)
+            from .runtime import Fraction, Matrix, Slot, expectation, maximum
             sample = tuple(map(Slot, range(len(a))))
             scope = dict(_sample=(sample,), Fraction=Fraction, max=maximum,
                          _reduce=lambda x: expectation(x, a, run.trace))

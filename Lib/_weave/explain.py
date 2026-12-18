@@ -1,6 +1,5 @@
 """Opt-in diagnostics for permutation reductions in the command-line script."""
 import ast
-from fractions import Fraction
 from itertools import permutations
 from math import factorial
 import sys
@@ -8,7 +7,7 @@ import sys
 from .compiler import compile_tree
 
 _STANDARD = dict(len=len, range=range, max=max, sum=sum, factorial=factorial,
-                 permutations=permutations, Fraction=Fraction)
+                 permutations=permutations)
 
 
 def report(location, message):
@@ -65,6 +64,9 @@ def instrument(tree, filename, namespace):
         # the module dictionary keeps the source signature and keyword binding.
         helper = f'_@weave:{fn.lineno}'
         temp = '_@weave:result'
+        if 'Fraction' in names and 'Fraction' not in _STANDARD:
+            from fractions import Fraction
+            _STANDARD['Fraction'] = Fraction
         namespace[helper] = attempt(plan, sorted(names & _STANDARD.keys()), location)
         arg = ast.Name(id=fn.args.args[0].arg, ctx=ast.Load())
         call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=[arg], keywords=[])

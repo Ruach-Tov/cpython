@@ -1,5 +1,9 @@
 # Weave research compendium
 
+New to Weave? Start with the user’s guide in [PDF](Weave-Users-Guide.pdf)
+or [Markdown](Weave-Users-Guide.md). It walks through building the fork,
+running five examples, and checking the results against ordinary Python.
+
 Ruach Tov Collective plans to publish these studies together as a compendium
 of the Weave project. The chapters are review drafts. Each stands on its own,
 with links to the experiments behind its claims.

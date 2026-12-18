@@ -1,5 +1,7 @@
 # Weave Support
 
+[Pairwise integer polynomials](MOMENTS.md) shows how Weave derives and explains linear-time power sums.
+
 [Explain mode](EXPLAIN.md) runs the recognizer on a main script with the fork’s
 `-X weave=explain` option. The example uses ordinary Python and no Weave imports.
 

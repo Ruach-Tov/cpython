@@ -495,8 +495,8 @@ static const char usage_xoptions[] =
 "#s{-X} #L{utf8}#b{[=0|1]}: enable (#B{1}) or disable (#B{0}) UTF-8 mode; also #e{PYTHONUTF8}\n"
 "#s{-X} #L{warn_default_encoding}: enable opt-in EncodingWarning for 'encoding=None';\n"
 "         also #e{PYTHONWARNDEFAULTENCODING}\n"
-"#s{-X} #L{weave=on}: run experimental permutation reductions in the main source file\n"
-"#s{-X} #L{weave=explain}: report and run experimental permutation reductions\n"
+"#s{-X} #L{weave=on}: run experimental Weave reductions in the main source file\n"
+"#s{-X} #L{weave=explain}: report and run experimental Weave reductions\n"
 "         for top-level functions in the main source file (stderr)\n"
 ;
 

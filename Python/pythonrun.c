@@ -1329,7 +1329,7 @@ weave_permutations_name(expr_ty expr)
    plan means either compilation is in progress or recognition declined.
    In both cases the original function body is safe to run. */
 static PyObject *
-weave_dispatch(PyObject *state, PyObject *matrix)
+weave_dispatch(PyObject *state, PyObject *matrix, int moments)
 {
     Py_ssize_t n;
     if (PyList_CheckExact(matrix)) {
@@ -1341,7 +1341,7 @@ weave_dispatch(PyObject *state, PyObject *matrix)
     else {
         Py_RETURN_NONE;
     }
-    if (n < 5) {
+    if (n < (moments ? 32 : 5)) {
         Py_RETURN_NONE;
     }
 
@@ -1351,9 +1351,9 @@ weave_dispatch(PyObject *state, PyObject *matrix)
         return NULL;
     }
     if (!ready) {
-        /* Estimate accumulated demand in permutations. Lost increments
-           under contention only delay specialization. Never compute n!. */
-        if (n < 7) {
+        /* Count ordered pairs or permutations, saturating before arithmetic.
+           Lost increments under contention only delay specialization. */
+        if (n < (moments ? 256 : 7)) {
             PyObject *credit;
             int found = PyDict_GetItemStringRef(state, "credit", &credit);
             if (found < 0) {
@@ -1367,8 +1367,9 @@ weave_dispatch(PyObject *state, PyObject *matrix)
             if (work == -1 && PyErr_Occurred()) {
                 return NULL;
             }
-            long step = n == 5 ? 120 : 720;
-            if (work >= 0 && work < 5040 - step) {
+            long step = moments ? (long)(n * n) : (n == 5 ? 120 : 720);
+            long threshold = moments ? 65536 : 5040;
+            if (work >= 0 && work < threshold - step) {
                 credit = PyLong_FromLong(work + step);
                 if (credit == NULL) {
                     return NULL;
@@ -1420,15 +1421,31 @@ weave_dispatch(PyObject *state, PyObject *matrix)
     return result;
 }
 
+static PyObject *
+weave_permutations(PyObject *state, PyObject *value)
+{
+    return weave_dispatch(state, value, 0);
+}
+
+static PyObject *
+weave_pairs(PyObject *state, PyObject *value)
+{
+    return weave_dispatch(state, value, 1);
+}
+
 static PyMethodDef weave_method = {
-    "_weave_dispatch", weave_dispatch, METH_O, NULL
+    "_weave_dispatch", weave_permutations, METH_O, NULL
+};
+static PyMethodDef weave_pair_method = {
+    "_weave_pairs", weave_pairs, METH_O, NULL
 };
 
 /* Prepend if (tmp := helper(arg)) is not None: return tmp.
    Snapshot only this definition before mutation. Nothing in the helper
    borrows from the parser arena or requires the source file later. */
 static int
-weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source)
+weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source,
+              int moments)
 {
     asdl_stmt_seq *body = fn->v.FunctionDef.body;
     Py_ssize_t n = asdl_seq_LEN(body);
@@ -1436,7 +1453,8 @@ weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source)
     if (state == NULL) {
         return -1;
     }
-    PyObject *helper = PyCFunction_New(&weave_method, state);
+    PyMethodDef *method = moments ? &weave_pair_method : &weave_method;
+    PyObject *helper = PyCFunction_New(method, state);
     Py_DECREF(state);
     if (helper == NULL) {
         return -1;
@@ -1500,6 +1518,32 @@ weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source)
     return 0;
 }
 
+/* Only a shape filter. The Python recognizer validates the expression,
+   the names, and the exact iteration domain before replacing any work. */
+static int
+weave_pair_candidate(asdl_stmt_seq *body, Py_ssize_t n)
+{
+    if (n == 1 && asdl_seq_GET(body, 0)->kind == Return_kind) {
+        expr_ty call = asdl_seq_GET(body, 0)->v.Return.value;
+        if (call == NULL || call->kind != Call_kind ||
+            call->v.Call.func->kind != Name_kind ||
+            asdl_seq_LEN(call->v.Call.args) != 1 ||
+            PyUnicode_CompareWithASCIIString(call->v.Call.func->v.Name.id, "sum")) {
+            return 0;
+        }
+        expr_ty gen = asdl_seq_GET(call->v.Call.args, 0);
+        return gen->kind == GeneratorExp_kind &&
+               asdl_seq_LEN(gen->v.GeneratorExp.generators) == 2;
+    }
+    if (n == 3 && asdl_seq_GET(body, 0)->kind == Assign_kind &&
+        asdl_seq_GET(body, 2)->kind == Return_kind) {
+        stmt_ty loop = asdl_seq_GET(body, 1);
+        return loop->kind == For_kind && asdl_seq_LEN(loop->v.For.body) == 1 &&
+               asdl_seq_GET(loop->v.For.body, 0)->kind == For_kind;
+    }
+    return 0;
+}
+
 static int
 weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
                  const char *source)
@@ -1528,28 +1572,31 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         }
         asdl_stmt_seq *body = fn->v.FunctionDef.body;
         Py_ssize_t n = asdl_seq_LEN(body);
-        if (n < 4 || asdl_seq_GET(body, 0)->kind != Assign_kind ||
-            asdl_seq_GET(body, n - 1)->kind != Return_kind) {
-            continue;
-        }
-        stmt_ty loop = asdl_seq_GET(body, n - 2);
-        if (loop->kind != For_kind || loop->v.For.iter->kind != Call_kind) {
-            continue;
-        }
-        expr_ty func = loop->v.For.iter->v.Call.func;
-        int candidate = weave_permutations_name(func);
-        if (!candidate && func->kind == Name_kind) {
-            for (Py_ssize_t j = 0; j < n - 2; j++) {
-                stmt_ty stmt = asdl_seq_GET(body, j);
-                if (stmt->kind == Assign_kind &&
-                    weave_permutations_name(stmt->v.Assign.value)) {
-                    candidate = 1;
-                    break;
+        int moments = weave_pair_candidate(body, n);
+        if (!moments) {
+            if (n < 4 || asdl_seq_GET(body, 0)->kind != Assign_kind ||
+                asdl_seq_GET(body, n - 1)->kind != Return_kind) {
+                continue;
+            }
+            stmt_ty loop = asdl_seq_GET(body, n - 2);
+            if (loop->kind != For_kind || loop->v.For.iter->kind != Call_kind) {
+                continue;
+            }
+            expr_ty func = loop->v.For.iter->v.Call.func;
+            int candidate = weave_permutations_name(func);
+            if (!candidate && func->kind == Name_kind) {
+                for (Py_ssize_t j = 0; j < n - 2; j++) {
+                    stmt_ty stmt = asdl_seq_GET(body, j);
+                    if (stmt->kind == Assign_kind &&
+                        weave_permutations_name(stmt->v.Assign.value)) {
+                        candidate = 1;
+                        break;
+                    }
                 }
             }
-        }
-        if (!candidate) {
-            continue;
+            if (!candidate) {
+                continue;
+            }
         }
         PyObject *span;
         if (source == NULL) {
@@ -1583,7 +1630,7 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         if (span == NULL) {
             return -1;
         }
-        int rc = weave_install(fn, globals, arena, span);
+        int rc = weave_install(fn, globals, arena, span, moments);
         Py_DECREF(span);
         if (rc < 0) {
             return -1;
@@ -1630,7 +1677,7 @@ weave_main(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena,
     }
     if (!candidates) {
         if (explain) {
-            PySys_FormatStderr("[weave] %U  no top-level permutation candidates\n",
+            PySys_FormatStderr("[weave] %U  no top-level Weave candidates\n",
                                filename);
         }
         return mod;

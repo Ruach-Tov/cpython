@@ -1,0 +1,177 @@
+"""Reduce bounded bivariate integer polynomials over a Cartesian square."""
+import ast
+import sys
+
+
+class Declined(Exception):
+    pass
+
+
+def require(test):
+    if not test:
+        raise Declined
+
+
+def name(node):
+    require(isinstance(node, ast.Name))
+    return node.id
+
+
+def extract(fn):
+    args = fn.args
+    require(not (fn.decorator_list or fn.returns or getattr(fn, 'type_params', ())
+                 or args.posonlyargs or args.kwonlyargs or args.defaults
+                 or args.vararg or args.kwarg))
+    require(len(args.args) == 1 and not args.args[0].annotation)
+    domain = args.args[0].arg
+    if len(fn.body) == 1:
+        ret = fn.body[0]
+        require(isinstance(ret, ast.Return))
+        call = ret.value
+        require(isinstance(call, ast.Call) and name(call.func) == 'sum'
+                and len(call.args) == 1 and not call.keywords)
+        gen = call.args[0]
+        require(isinstance(gen, ast.GeneratorExp) and len(gen.generators) == 2)
+        outer, inner = gen.generators
+        require(not any(g.ifs or g.is_async for g in gen.generators))
+        expr = gen.elt
+        reserved = 'sum'
+    else:
+        require(len(fn.body) == 3)
+        init, outer, ret = fn.body
+        require(isinstance(init, ast.Assign) and len(init.targets) == 1
+                and isinstance(init.value, ast.Constant)
+                and type(init.value.value) is int and init.value.value == 0)
+        reserved = name(init.targets[0])
+        require(isinstance(ret, ast.Return) and name(ret.value) == reserved)
+        require(isinstance(outer, ast.For) and not outer.orelse and len(outer.body) == 1)
+        inner = outer.body[0]
+        require(isinstance(inner, ast.For) and not inner.orelse and len(inner.body) == 1)
+        update = inner.body[0]
+        require(isinstance(update, ast.AugAssign) and isinstance(update.op, ast.Add)
+                and name(update.target) == reserved)
+        expr = update.value
+    require(name(outer.iter) == name(inner.iter) == domain)
+    x, y = name(outer.target), name(inner.target)
+    require(len({x, y, domain, reserved}) == 4)
+    return expr, x, y
+
+
+def add_term(poly, key, value):
+    value += poly.get(key, 0)
+    require(value.bit_length() <= 128)
+    if value:
+        poly[key] = value
+    else:
+        poly.pop(key, None)
+
+
+def multiply(left, right):
+    product = {}
+    for (i, j), a in left.items():
+        for (k, l), b in right.items():
+            require(i+j+k+l <= 6)
+            add_term(product, (i+k, j+l), a*b)
+    return product
+
+
+def expand(expr, x, y):
+    if isinstance(expr, ast.Name):
+        require(expr.id in (x, y))
+        return {(1, 0) if expr.id == x else (0, 1): 1}
+    if isinstance(expr, ast.Constant):
+        require(type(expr.value) is int and expr.value.bit_length() <= 64)
+        return {(0, 0): expr.value}
+    if isinstance(expr, ast.UnaryOp) and isinstance(expr.op, ast.USub):
+        return {key: -v for key, v in expand(expr.operand, x, y).items()}
+    require(isinstance(expr, ast.BinOp))
+    left = expand(expr.left, x, y)
+    if isinstance(expr.op, ast.Pow):
+        require(isinstance(expr.right, ast.Constant) and type(expr.right.value) is int
+                and 0 <= expr.right.value <= 6)
+        product = {(0, 0): 1}
+        for _ in range(expr.right.value):
+            product = multiply(product, left)
+        return product
+    right = expand(expr.right, x, y)
+    if isinstance(expr.op, ast.Mult):
+        return multiply(left, right)
+    require(isinstance(expr.op, (ast.Add, ast.Sub)))
+    for key, value in right.items():
+        add_term(left, key, value if isinstance(expr.op, ast.Add) else -value)
+    return left
+
+
+def formula(terms):
+    parts = []
+    for (i, j), c in terms.items():
+        product = f'M{i} * M{j}' if i != j else f'M{i}**2'
+        factor = '' if abs(c) == 1 else f'{abs(c)} * '
+        parts.append(('- ' if c < 0 else '+ ') + factor + product)
+    return ' '.join(parts).removeprefix('+ ') or '0'
+
+
+def recognize(fn, location=None):
+    try:
+        expr, x, y = extract(fn)
+        from . import walk
+        for count, _ in enumerate(walk(expr), 1):
+            require(count <= 96)
+        poly = expand(expr, x, y)
+    except Declined:
+        return None
+
+    # Over the same domain, exchanging the two factors preserves the sum.
+    terms = {}
+    for (i, j), c in poly.items():
+        key = (min(i, j), max(i, j))
+        terms[key] = terms.get(key, 0) + c
+    terms = {k: c for k, c in sorted(terms.items()) if c}
+    powers = sorted({k for pair in terms for k in pair if k})
+    uses_sum = len(fn.body) == 1
+
+    if location:
+        from .explain import report
+        report(location, f'{ast.unparse(expr)} over all ordered pairs')
+        report(location, 'Mk = sum of kth powers, M0 = n. Each x**i * y**j '
+                         'contributes Mi * Mj because the two loops are independent.')
+        report(location, f'combine symmetric terms -> {formula(terms)}')
+
+    def run(values):
+        if uses_sum:
+            frame = sys._getframe(1)
+            actual = frame.f_globals.get('sum', frame.f_builtins.get('sum'))
+            del frame
+            if (actual is not sum or type(actual) is not type(sys.getsizeof)
+                    or actual.__module__ != 'builtins' or actual.__name__ != 'sum'):
+                if location:
+                    report(location, 'original Python | changed sum binding')
+                return None
+        if (type(values) is not list and type(values) is not tuple) or len(values) < 32:
+            if location:
+                report(location, 'original Python | small input or nonstandard container')
+            return None
+        # Even a completely cancelled polynomial must pass the element guard.
+        for value in values:
+            if type(value) is not int:
+                if location:
+                    report(location, 'original Python | exact integers required')
+                return None
+        moments = {0: len(values)}
+        for k in powers:
+            total = 0
+            if k == 1:
+                for value in values:
+                    total += value
+            else:
+                for value in values:
+                    total += value**k
+            moments[k] = total
+        answer = 0
+        for (i, j), c in terms.items():
+            answer += c * moments[i] * moments[j]
+        if location:
+            report(location, f'reduced | {len(values)**2:,} pairs replaced by '
+                             f'{len(powers)} power sums and one integer check per item')
+        return answer
+    return run

@@ -1,4 +1,4 @@
-"""Opt-in diagnostics for permutation reductions in the command-line script."""
+"""Opt-in diagnostics for permutation and pairwise reductions in the command-line script."""
 import ast
 from . import walk
 from itertools import permutations
@@ -54,25 +54,38 @@ def instrument(tree, filename, namespace, explain=True):
         if not isinstance(fn, ast.FunctionDef):
             continue
         names = {node.id for node in walk(fn) if isinstance(node, ast.Name)}
-        if 'permutations' not in names:
-            continue
-        from .compiler import compile_tree
-        candidates += 1
         location = f'{filename}:{fn.lineno} {fn.name}'
-        plan = compile_tree(ast.Module(body=[fn], type_ignores=[]), lambda _: None)
-        if plan.normalized is None:
+        if 'permutations' in names:
+            candidates += 1
+            from .compiler import compile_tree
+            plan = compile_tree(ast.Module(body=[fn], type_ignores=[]), lambda _: None)
+            if plan.normalized is None:
+                if explain:
+                    report(location, 'original Python | unsupported permutation function')
+                continue
+            if 'Fraction' in names and 'Fraction' not in _STANDARD:
+                from fractions import Fraction
+                _STANDARD['Fraction'] = Fraction
+            runner = attempt(plan, sorted(names & _STANDARD.keys()), location, explain)
             if explain:
-                report(location, 'original Python | unsupported permutation function')
+                report(location, f'uniform permutation average | estimated width {plan.model.width}'
+                                 f' | try reduction at n >= {plan.crossover}')
+        elif pair_syntax(fn):
+            candidates += 1
+            from .moments import recognize
+            runner = recognize(fn, location if explain else None)
+            if runner is None:
+                if explain:
+                    report(location, 'original Python | unsupported pairwise expression')
+                continue
+        else:
             continue
 
         # These names cannot collide with Python identifiers. Calling through
         # the module dictionary keeps the source signature and keyword binding.
         helper = f'_@weave:{fn.lineno}'
         temp = '_@weave:result'
-        if 'Fraction' in names and 'Fraction' not in _STANDARD:
-            from fractions import Fraction
-            _STANDARD['Fraction'] = Fraction
-        namespace[helper] = attempt(plan, sorted(names & _STANDARD.keys()), location, explain)
+        namespace[helper] = runner
         arg = ast.Name(id=fn.args.args[0].arg, ctx=ast.Load())
         call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=[arg], keywords=[])
         save = ast.NamedExpr(target=ast.Name(id=temp, ctx=ast.Store()), value=call)
@@ -82,16 +95,22 @@ def instrument(tree, filename, namespace, explain=True):
         ast.copy_location(guard, fn.body[0])
         fn.body.insert(0, ast.fix_missing_locations(guard))
         changed = True
-        if explain:
-            report(location, f'uniform permutation average | estimated width {plan.model.width}'
-                         f' | try reduction at n >= {plan.crossover}')
     if explain and not candidates:
-        report(filename, 'no top-level permutation candidates')
+        report(filename, 'no top-level Weave candidates')
     return tree if changed else None
 
 
 def specialize(source):
     """Finish recognition once, after the native demand threshold is met."""
+    try:
+        tree = ast.parse(source) if isinstance(source, str) else source
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    if len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef):
+        return None
+    if pair_syntax(tree.body[0]):
+        from .moments import recognize
+        return recognize(tree.body[0])
     # Unlike eager recognition, imports now occur after user code. Decline
     # if a replaced module attribute would be mistaken for a standard binding.
     if (type(permutations) is not type or permutations.__module__ != 'itertools'
@@ -101,10 +120,6 @@ def specialize(source):
             or factorial.__name__ != 'factorial'):
         return None
     from .compiler import compile_tree
-    try:
-        tree = ast.parse(source) if isinstance(source, str) else source
-    except (SyntaxError, ValueError, RecursionError):
-        return None
     plan = compile_tree(tree, lambda _: None)
     if plan.normalized is None:
         return None
@@ -113,3 +128,13 @@ def specialize(source):
         from fractions import Fraction
         _STANDARD['Fraction'] = Fraction
     return attempt(plan, sorted(names & _STANDARD.keys()), None, False)
+
+
+def pair_syntax(fn):
+    match fn.body:
+        case [ast.Return(value=ast.Call(func=ast.Name(id='sum'),
+                                       args=[ast.GeneratorExp(generators=[_, _])]))]:
+            return True
+        case [ast.Assign(), ast.For(body=[ast.For()]), ast.Return()]:
+            return True
+    return False

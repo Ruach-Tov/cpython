@@ -5,6 +5,8 @@ from fractions import Fraction
 from itertools import permutations
 from math import factorial, perm
 
+from cost import analyze
+
 
 class Unsupported(Exception):
     pass
@@ -194,7 +196,7 @@ def call(node, name):
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name
 
 
-def translate(source):
+def translate(source, automatic):
     """Accept n=len(a), zero accumulators, one uniform loop and normalized outputs."""
     tree = ast.parse(source)
     require(len(tree.body) == 1 and isinstance(tree.body[0], ast.FunctionDef))
@@ -269,25 +271,31 @@ def translate(source):
         node.left, node.right = normalize(node.left), normalize(node.right)
         return node
 
+    model = analyze(loop) if automatic else None
     ret.value = normalize(ret.value)
     loop.iter = ast.Name('_sample', ast.Load())
-    return compile(ast.fix_missing_locations(tree), '<support>', 'exec'), fn.name
+    return compile(ast.fix_missing_locations(tree), '<support>', 'exec'), fn.name, model
 
 
-def compile_source(source):
+def compile_source(source, *, automatic=True):
     """Trusted source only. Calls expose the chosen path through run.trace."""
     env = dict(permutations=permutations, factorial=factorial, Fraction=Fraction)
     exec(source, env)
     original = env[ast.parse(source).body[0].name]
     try:
-        code, name = translate(source)
+        code, name, model = translate(source, automatic)
     except Unsupported:
-        code = None
+        code = model = None
+    crossover = model.crossover() if model else 0
 
     def run(a):
+        builtin = type(a) is list or type(a) is tuple
+        if crossover and builtin and len(a) < crossover:
+            run.trace = ['direct']
+            return original(a)
         run.trace = []
-        if (code and type(a) in (tuple, list) and a
-                and all(type(row) in (tuple, list) and len(row) == len(a)
+        if (code and builtin and a
+                and all((type(row) is tuple or type(row) is list) and len(row) == len(a)
                         and all(type(x) is int for x in row) for row in a)):
             sample = tuple(map(Slot, range(len(a))))
             scope = dict(_sample=(sample,), Fraction=Fraction, max=maximum,
@@ -299,4 +307,6 @@ def compile_source(source):
                 pass
         run.trace = ['original']
         return original(a)
+    run.model = model
+    run.crossover = crossover
     return run

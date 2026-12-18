@@ -1,4 +1,8 @@
-# Weave Support experiment 1
+# Weave Support
+
+**Automatic dispatch** is now the default inside this opt-in compiler.
+See [the cost model and new results](DISPATCH.md). The original experiment
+is preserved at tag `weave-support-v1`. Its results below refer to forced reduction.
 
 This opt-in Python prototype translates a small class of exhaustive permutation
 averages into exact local averages. It sits alongside Weave Core. It does not
@@ -9,10 +13,11 @@ From this directory, using Python 3.12 or later, run
     python3 freeze.py | cmp - frozen.json
     sha256sum -c compiler.sha256
     python3 verify.py --all
+    python3 verify_dispatch.py
     python3 independent.py
     python3 bench.py
 
-The benchmark overwrites pairs.csv. The recorded timing.txt columns after
+The forced benchmark overwrites pairs.csv. The recorded timing.txt columns after
 the workload and n are source, transformed and compilation times in microseconds,
 then paired warm speedup, paired speedup with the separate compilation time
 added, and min/max warm speedup. Each summary is the median of seven measurements
@@ -75,7 +80,7 @@ symmetric-group character calculations.
 The fixture commit 8eb7fbf4b2f76ccc2520e6a684335c0a61021914 preceded compiler
 implementation. Five development functions, four reserved functions and one
 negative control were written together. The reserved sources were known during
-design. Their optimized results were first tested after recording compiler.sha256.
+design. Their optimized results were first tested after recording the compiler digest at that tag. The branch digest covers the current compiler and cost model.
 They are synthetic transfer checks, not blind external application tests.
 The portfolio example computes a cross moment and treatment computes the
 second moment of a selected sum. The asymmetric control uses an unsupported
@@ -91,4 +96,4 @@ and imports. Seven pairs describe local variation, not a confidence interval.
 At n=4 all nine transformed workloads lose. At n=6 the triangle motif loses
 and the polynomial is near parity. At n=8 all nine win, including the
 compilation estimate. The negative control still incurs wrapper overhead.
-A size and support dependent dispatch decision remains future work.
+The follow-up dispatcher addresses this crossover.

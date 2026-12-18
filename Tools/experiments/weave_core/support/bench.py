@@ -24,8 +24,8 @@ def bench():
         out.writerow(['case', 'n', 'pair', 'source_us', 'plan_us', 'compile_us'])
         for f in w.DEVELOP + w.HELD + w.CONTROL:
             source = inspect.getsource(f)
-            g = compile_source(source)
-            build = timer(lambda: compile_source(source))
+            g = compile_source(source, automatic=False)
+            build = timer(lambda: compile_source(source, automatic=False))
             for n in (4, 6, 8):
                 a = w.matrix(n, 111)
                 assert f(a) == g(a)
@@ -44,7 +44,7 @@ def bench():
                       'range', *(round(op(r[3] for r in rows), 3) for op in (min,max)),
                       flush=True)
     for f in (w.mean, w.variance):
-        g = compile_source(inspect.getsource(f))
+        g = compile_source(inspect.getsource(f), automatic=False)
         for n in (16, 32, 64, 128):
             a = w.matrix(n, 111)
             t = timer(lambda: g(a))

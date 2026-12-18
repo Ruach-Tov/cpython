@@ -10,8 +10,8 @@ import workloads as w
 from compiler import compile_source
 
 
-def plan(f):
-    return compile_source(inspect.getsource(f))
+def plan(f, automatic=False):
+    return compile_source(inspect.getsource(f), automatic=automatic)
 
 
 def check(held=False):
@@ -69,7 +69,7 @@ def check(held=False):
     for inner in ('a[0][p[0]] * a[1][p[0]]', 'a[0][p[0]] * a[1][p[1]]',
                   'a[p[0]][p[1]] * a[p[2]][p[3]]'):
         s = inspect.getsource(w.mean).replace('sum(a[i][p[i]] for i in range(n))', inner)
-        g = compile_source(s)
+        g = compile_source(s, automatic=False)
         ns = vars(w).copy()
         exec(s, ns)
         a = w.matrix(5, 9)

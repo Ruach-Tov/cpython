@@ -102,6 +102,7 @@ static const char* _Py_stdlib_module_names[] = {
 "_warnings",
 "_weakref",
 "_weakrefset",
+"_weave",
 "_winapi",
 "_wmi",
 "_zoneinfo",

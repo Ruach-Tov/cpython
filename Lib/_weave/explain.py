@@ -1,0 +1,82 @@
+"""Opt-in diagnostics for permutation reductions in the command-line script."""
+import ast
+from fractions import Fraction
+from itertools import permutations
+from math import factorial
+import sys
+
+from .compiler import compile_tree
+
+_STANDARD = dict(len=len, range=range, max=max, sum=sum, factorial=factorial,
+                 permutations=permutations, Fraction=Fraction)
+
+
+def report(location, message):
+    if sys.stderr is not None:
+        print(f'[weave] {location}  {message}', file=sys.stderr)
+
+
+def attempt(plan, names, location):
+    def run(matrix):
+        # Resolve only the names actually used by the original function.
+        # A user can replace any of them between calls.
+        frame = sys._getframe(1)
+        namespace, fallback = frame.f_globals, frame.f_builtins
+        del frame
+        for key in names:
+            if namespace.get(key, fallback.get(key)) is not _STANDARD[key]:
+                report(location, f'original Python | changed or missing binding {key}')
+                return None
+        result = plan(matrix)
+        if plan.trace == ['original']:
+            report(location, 'original Python | input guard or unsupported expression')
+        elif plan.trace == ['direct']:
+            report(location, f'direct enumeration | n={len(matrix)} below {plan.crossover}')
+        else:
+            n = len(matrix)
+            count = f'{factorial(n):,}' if n <= 20 else f'{n}!'
+            detail = ', '.join(plan.trace)
+            if plan.trace == ['injective average, width 1']:
+                detail = f'each single position has {n} equally likely images'
+            report(location, f'reduced | n={n} | {detail} | '
+                             f'skipped enumeration of {count} permutations')
+        return result
+    return run
+
+
+def instrument(tree, filename, namespace):
+    """Insert a guarded early return. None resumes the original function body."""
+    candidates = 0
+    changed = False
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        names = {node.id for node in ast.walk(fn) if isinstance(node, ast.Name)}
+        if 'permutations' not in names:
+            continue
+        candidates += 1
+        location = f'{filename}:{fn.lineno} {fn.name}'
+        plan = compile_tree(ast.Module(body=[fn], type_ignores=[]), lambda _: None)
+        if plan.normalized is None:
+            report(location, 'original Python | unsupported permutation function')
+            continue
+
+        # These names cannot collide with Python identifiers. Calling through
+        # the module dictionary keeps the source signature and keyword binding.
+        helper = f'_@weave:{fn.lineno}'
+        temp = '_@weave:result'
+        namespace[helper] = attempt(plan, sorted(names & _STANDARD.keys()), location)
+        arg = ast.Name(id=fn.args.args[0].arg, ctx=ast.Load())
+        call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=[arg], keywords=[])
+        save = ast.NamedExpr(target=ast.Name(id=temp, ctx=ast.Store()), value=call)
+        test = ast.Compare(left=save, ops=[ast.IsNot()], comparators=[ast.Constant(None)])
+        done = ast.Return(value=ast.Name(id=temp, ctx=ast.Load()))
+        guard = ast.If(test=test, body=[done], orelse=[])
+        ast.copy_location(guard, fn.body[0])
+        fn.body.insert(0, ast.fix_missing_locations(guard))
+        changed = True
+        report(location, f'uniform permutation average | estimated width {plan.model.width}'
+                         f' | try reduction at n >= {plan.crossover}')
+    if not candidates:
+        report(filename, 'no top-level permutation candidates')
+    return tree if changed else None

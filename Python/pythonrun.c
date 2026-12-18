@@ -16,6 +16,7 @@
 #include "pycore_compile.h"       // _PyAST_Compile()
 #include "pycore_fileutils.h"     // _PyFile_Flush
 #include "pycore_import.h"        // _PyImport_GetImportlibExternalLoader()
+#include "pycore_initconfig.h"    // _Py_get_xoption()
 #include "pycore_interp.h"        // PyInterpreterState.importlib
 #include "pycore_object.h"        // _PyDebug_PrintTotalRefs()
 #include "pycore_parser.h"        // _PyParser_ASTFromString()
@@ -1313,6 +1314,55 @@ PyRun_StringFlags(const char *str, int start, PyObject *globals,
     return _PyRun_String(str, NULL, start, globals, locals, flags, 0);
 }
 
+/* Only the command-line source file participates. Never reopen the script. */
+static mod_ty
+weave_explain(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
+{
+    const PyConfig *config = _Py_GetConfig();
+    if (config->run_filename == NULL || config->xoptions.length == 0) {
+        return mod;
+    }
+    const wchar_t *option = _Py_get_xoption(&config->xoptions, L"weave");
+    if (option == NULL || wcscmp(option, L"weave=explain") != 0) {
+        return mod;
+    }
+    PyObject *path = PyUnicode_FromWideChar(config->run_filename, -1);
+    if (path == NULL) {
+        return NULL;
+    }
+    int main_file = PyUnicode_Compare(path, filename) == 0;
+    Py_DECREF(path);
+    if (!main_file) {
+        return PyErr_Occurred() ? NULL : mod;
+    }
+    PyObject *instrument = PyImport_ImportModuleAttrString("_weave.explain", "instrument");
+    if (instrument == NULL) {
+        return NULL;
+    }
+    PyObject *tree = PyAST_mod2obj(mod);
+    if (tree == NULL) {
+        Py_DECREF(instrument);
+        return NULL;
+    }
+    PyObject *updated = PyObject_CallFunctionObjArgs(instrument, tree, filename,
+                                                    globals, NULL);
+    Py_DECREF(tree);
+    Py_DECREF(instrument);
+    if (updated == NULL) {
+        return NULL;
+    }
+    if (updated == Py_None) {
+        Py_DECREF(updated);
+        return mod;
+    }
+    mod = PyAST_obj2mod(updated, arena, 0);
+    Py_DECREF(updated);
+    if (mod == NULL || !_PyAST_Validate(mod)) {
+        return NULL;
+    }
+    return mod;
+}
+
 static PyObject *
 _PyRun_File(FILE *fp, PyObject *filename, int start, PyObject *globals,
             PyObject *locals, int closeit, PyCompilerFlags *flags)
@@ -1334,6 +1384,10 @@ _PyRun_File(FILE *fp, PyObject *filename, int start, PyObject *globals,
         fclose(fp);
     }
 
+    if (mod != NULL && start == Py_file_input && globals == locals
+        && globals != NULL && PyDict_CheckExact(globals) && PyUnicode_Check(filename)) {
+        mod = weave_explain(mod, filename, globals, arena);
+    }
     PyObject *ret;
     if (mod != NULL) {
         ret = run_mod(mod, filename, globals, locals, flags, arena, NULL, 0);

@@ -2618,7 +2618,7 @@ maninstall:	altmaninstall
 
 # Install the library
 XMLLIBSUBDIRS=  xml xml/dom xml/etree xml/parsers xml/sax
-LIBSUBDIRS=	asyncio \
+LIBSUBDIRS=	_weave asyncio \
 		collections \
 		compression compression/_common compression/zstd \
 		concurrent concurrent/futures concurrent/interpreters \

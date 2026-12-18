@@ -1,5 +1,8 @@
 # Weave Support
 
+[Explain mode](EXPLAIN.md) runs the recognizer on a main script with the fork’s
+`-X weave=explain` option. The example uses ordinary Python and no Weave imports.
+
 [Recognition v1](RECOGNITION.md) normalizes renamed bindings, aliases, temporary
 values and explicit inner loops before estimating costs.
 
@@ -8,7 +11,7 @@ See [the cost model and new results](DISPATCH.md). The original experiment
 is preserved at tag `weave-support-v1`. Its results below refer to forced reduction.
 
 This opt-in Python prototype translates a small class of exhaustive permutation
-averages into exact local averages. It sits alongside Weave Core. It does not
+averages into exact local averages. It sits alongside Weave Core. The standalone API does not
 change CPython, install hooks or require native code.
 
 From this directory, using Python 3.12 or later, run

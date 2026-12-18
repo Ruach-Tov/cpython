@@ -1,8 +1,8 @@
 # Weave research compendium
 
 New to Weave? Start with the user’s guide in [PDF](Weave-Users-Guide.pdf)
-or [Markdown](Weave-Users-Guide.md). It walks through building the fork,
-running five examples, and checking the results against ordinary Python.
+or [Markdown](Weave-Users-Guide.md). The 30-page guide covers the five script demos,
+JSON and Unicode, record processing, exact arithmetic and loop optimization.
 
 Ruach Tov Collective plans to publish these studies together as a compendium
 of the Weave project. The chapters are review drafts. Each stands on its own,

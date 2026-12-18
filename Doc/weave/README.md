@@ -1,8 +1,9 @@
 # Weave research compendium
 
 New to Weave? Start with the user’s guide in [PDF](Weave-Users-Guide.pdf)
-or [Markdown](Weave-Users-Guide.md). The 30-page guide covers the five script demos,
+or [Markdown](Weave-Users-Guide.md). The 31-page guide covers the five script demos,
 JSON and Unicode, record processing, exact arithmetic and loop optimization.
+The performance appendix compares seven results from the benchmark suites.
 
 Ruach Tov Collective plans to publish these studies together as a compendium
 of the Weave project. The chapters are review drafts. Each stands on its own,

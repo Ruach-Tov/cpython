@@ -35,6 +35,7 @@ An experimental compiler for ordinary Python programs. Run a script, inspect the
 - [28 · When only the last value matters](#when-only-the-last-value-matters)
 - [29 · Measure your own program](#measure-your-own-program)
 - [30 · Find your next experiment](#find-your-next-experiment)
+- [31 · Where the time went](#where-the-time-went)
 
 ## Build the fork and run a script
 
@@ -302,7 +303,7 @@ A checkout contains several generations of Weave. Pick the smallest experiment t
 | Choose a rounding policy | Core numeric plans and ratio variants | 22–24 |
 | Compare equivalent plans | Offline optimizer and optional cache | 25–26 |
 | Recognize state updates | Separate recurrence experiments | 27–28 |
-| Verify and report results | Same-build comparisons | 29–30 |
+| Verify and report results | Same-build comparisons | 29–31 |
 
 ### Three ways to participate
 
@@ -976,3 +977,34 @@ Share a small, public example with invented data. Include the tag, platform, inp
 Use the fork’s Discussions for questions and its issue tracker for reproducible problems. Remove private paths, data and credentials before posting.
 
 [Discussions](https://github.com/Ruach-Tov/cpython/discussions) · [Fork issues](https://github.com/Ruach-Tov/cpython/issues) · [Release history](https://github.com/Ruach-Tov/cpython/releases)
+
+## Where the time went
+
+How much does a faster inner loop change the whole application?
+
+### Text and records   /   process CPU time
+
+| Workload | Speedup | What changed |
+|---|---|---|
+| pyfiglet, 708 spacing pairs | 1.31× | Measure trimmed lengths directly. |
+| pyfiglet, full render | 1.00× | Same shortcut, including the rest of rendering. |
+| JSON, simple dictionary | 2.03× | Reuse encoder settings and defer setup. |
+| Core, 1,024 JSON rows | 4.11× | Write products directly to a float64 array. |
+
+On the same interpreter, the first pyfiglet sweep ranged from 0.89× to 1.13× for full renders including encoding. JSON compares against stock 3.16. Core compares with ordinary Python on the same build, excluding compilation and binding.
+
+### Recognized loops   /   elapsed time per warm call
+
+| Workload | Plain | Quiet | Speedup |
+|---|---|---|---|
+| Triangular kernel, 1,024 items | 50.945 ms | 257.79 µs | 197.62× |
+| Low-pass filter, width 256 | 12.721 ms | 1.353 ms | 9.40× |
+| Rolling squared differences, width 64 | 9.901 ms | 0.799 ms | 12.38× |
+
+The kernel replaces pair visits with power sums. The filter and squared differences update running totals over 8,192 and 2,048 samples respectively. Quiet Weave and plain Python used the same fork, excluding startup.
+
+### How to read these figures
+
+After pyfiglet, we chose the middle speedup in each table, the lower middle for even counts. Above 1× means faster. See page 29 for startup costs.
+
+[pyfiglet](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/unicode_fusion/bytecode/pool/radix/pipeline/joins/braille/compiler/pyc/boundary/README.md) · [JSON](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/unicode_fusion/bytecode/pool/radix/pipeline/json/fieldtest/scalar/README.md) · [Core matrix](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/weave_core/README.md) · [Triangles](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/weave_core/support/TRIANGLES.md) · [Low-pass](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/weave_core/support/WINDOWS.md) · [Rolling](https://github.com/Ruach-Tov/cpython/blob/weave-rolling-moments-v1/Tools/experiments/weave_core/support/ROLLING.md)

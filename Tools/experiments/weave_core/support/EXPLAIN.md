@@ -20,6 +20,22 @@ The compiler derives the dependency on one position from the expression.
 It accumulates exact contributions and converts the final quotient for Python
 division. The script needs no imports from Weave.
 
+## Quiet execution
+
+Use `./python -X weave=on Tools/experiments/weave_core/support/accountant.py`
+to run the same guarded computation without diagnostics. Both modes are
+opt-in. The quiet path checks CPython's native syntax tree before importing
+Weave or making Python AST objects. A candidate must contain the final
+loop and return required by the recognizer. The iterator must call
+`permutations` or have a possible local alias. The Python recognizer still
+checks eligibility. Keep this necessary condition in sync with any grammar
+expansion and run the isolated positive and negative tests in
+`check_explain.py`. Explain mode inspects more functions to report rejections.
+
+The cost model uses a slotted record. Its tree traversals use a local stack
+because both namedtuple and ast.walk used to require collections. Traversal
+order is immaterial for these membership checks and counts.
+
 ## Scope
 
 This experimental option **executes** the selected plan. Use trusted source.
@@ -89,9 +105,9 @@ Fraction results still use the general engine.
 
 ### Timing without reporting
 
-Run `../../../../python bench_quiet.py` here. The harness removes diagnostic
-construction from a disposable package copy. This is a benchmark control,
-not a new interpreter option. Startup includes script loading, validation
+Run `../../../../python bench_quiet.py` here. The current harness uses
+`-X weave=on`. The historical measurements below used a disposable
+package copy with reporting removed before the option was introduced. Startup includes script loading, validation
 and exit. Warm timings include the original function call and runtime guards.
 The timer excludes the reporting of durations. Each process median uses
 15 alternating pairs and each call median uses five batches in each of
@@ -107,3 +123,31 @@ while its reduced version uses 500.
 These measurements compare the original loop and a specialized algorithm
 on the same interpreter. Import profiles and quiet timings came from
 separate runs. Subtracting their medians cannot isolate I/O cost.
+
+## Native candidate check
+
+Run `../../../../python bench_gate.py` from this directory to replace
+[gate.csv](gate.csv). [gate_first.csv](gate_first.csv) retains a noisier
+first run. Both runs use the same development interpreter with the flag
+omitted or enabled. Each workload has a warmup pair followed by 61 pairs
+in randomized order. No application output or import profiling is included.
+Times include process creation and exit. The final columns give the median
+paired difference (on minus plain) and its distribution-free sign interval
+(order statistics 23 and 39, nominal 96% coverage for independent continuous
+pairs). System load can correlate samples. Differences need not equal the
+difference between marginal medians.
+
+| Second run | Plain ms | On ms | Difference ms | Interval ms |
+|---|---:|---:|---:|---:|
+| Empty | 16.914 | 16.687 | −0.193 | −1.354 to 0.852 |
+| Unrelated function | 14.415 | 14.626 | −0.004 | −0.332 to 0.498 |
+| 1,000 unrelated functions | 42.682 | 46.235 | 3.199 | −0.227 to 5.575 |
+| Ordinary accumulation loop | 18.274 | 19.307 | −0.016 | −0.785 to 0.765 |
+| Eligible definition only | 16.087 | 21.191 | 4.936 | 3.881 to 6.239 |
+| Four employees | 15.488 | 18.811 | 3.716 | 2.287 to 5.593 |
+| Eight employees | 56.190 | 21.343 | −29.760 | −38.092 to −25.812 |
+
+In both runs, the first four intervals included zero. This does not establish
+equivalence. A candidate still pays import and compilation costs even when
+never called or when its input is too small for reduction. These results
+cover the experimental main-script permutation recognizer only.

@@ -1314,16 +1314,70 @@ PyRun_StringFlags(const char *str, int start, PyObject *globals,
     return _PyRun_String(str, NULL, start, globals, locals, flags, 0);
 }
 
+/* A necessary condition for _weave.recognize.normalize, never a proof.
+   The loop calls permutations directly or through a local alias whose
+   first assignment must read permutations. Inspect normalized identifiers
+   in the parser's tree so encoding and Unicode spelling do not matter. */
+static int
+weave_permutations_name(expr_ty expr)
+{
+    return expr->kind == Name_kind &&
+        PyUnicode_CompareWithASCIIString(expr->v.Name.id, "permutations") == 0;
+}
+
+static int
+weave_candidate(mod_ty mod, int explain)
+{
+    if (mod->kind != Module_kind) {
+        return 0;
+    }
+    asdl_stmt_seq *module = mod->v.Module.body;
+    for (Py_ssize_t i = 0; i < asdl_seq_LEN(module); i++) {
+        stmt_ty fn = asdl_seq_GET(module, i);
+        if (fn->kind != FunctionDef_kind) {
+            continue;
+        }
+        /* Explain mode also reports rejected functions. */
+        if (explain) {
+            return 1;
+        }
+        asdl_stmt_seq *body = fn->v.FunctionDef.body;
+        Py_ssize_t n = asdl_seq_LEN(body);
+        if (n < 4 || asdl_seq_GET(body, n - 1)->kind != Return_kind) {
+            continue;
+        }
+        stmt_ty loop = asdl_seq_GET(body, n - 2);
+        if (loop->kind != For_kind || loop->v.For.iter->kind != Call_kind) {
+            continue;
+        }
+        expr_ty func = loop->v.For.iter->v.Call.func;
+        if (weave_permutations_name(func)) {
+            return 1;
+        }
+        if (func->kind == Name_kind) {
+            for (Py_ssize_t j = 0; j < n - 2; j++) {
+                stmt_ty stmt = asdl_seq_GET(body, j);
+                if (stmt->kind == Assign_kind &&
+                    weave_permutations_name(stmt->v.Assign.value)) {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
 /* Only the command-line source file participates. Never reopen the script. */
 static mod_ty
-weave_explain(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
+weave_main(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
 {
     const PyConfig *config = _Py_GetConfig();
     if (config->run_filename == NULL || config->xoptions.length == 0) {
         return mod;
     }
     const wchar_t *option = _Py_get_xoption(&config->xoptions, L"weave");
-    if (option == NULL || wcscmp(option, L"weave=explain") != 0) {
+    int explain = option != NULL && wcscmp(option, L"weave=explain") == 0;
+    if (option == NULL || (!explain && wcscmp(option, L"weave=on") != 0)) {
         return mod;
     }
     PyObject *path = PyUnicode_FromWideChar(config->run_filename, -1);
@@ -1335,7 +1389,15 @@ weave_explain(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
     if (!main_file) {
         return PyErr_Occurred() ? NULL : mod;
     }
-    PyObject *instrument = PyImport_ImportModuleAttrString("_weave.explain", "instrument");
+    if (!weave_candidate(mod, explain)) {
+        if (explain) {
+            PySys_FormatStderr("[weave] %U  no top-level permutation candidates\n",
+                               filename);
+        }
+        return mod;
+    }
+    PyObject *instrument = PyImport_ImportModuleAttrString("_weave.explain",
+                                                           "instrument");
     if (instrument == NULL) {
         return NULL;
     }
@@ -1345,7 +1407,8 @@ weave_explain(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
         return NULL;
     }
     PyObject *updated = PyObject_CallFunctionObjArgs(instrument, tree, filename,
-                                                    globals, NULL);
+                                                    globals, explain ? Py_True : Py_False,
+                                                    NULL);
     Py_DECREF(tree);
     Py_DECREF(instrument);
     if (updated == NULL) {
@@ -1386,7 +1449,7 @@ _PyRun_File(FILE *fp, PyObject *filename, int start, PyObject *globals,
 
     if (mod != NULL && start == Py_file_input && globals == locals
         && globals != NULL && PyDict_CheckExact(globals) && PyUnicode_Check(filename)) {
-        mod = weave_explain(mod, filename, globals, arena);
+        mod = weave_main(mod, filename, globals, arena);
     }
     PyObject *ret;
     if (mod != NULL) {

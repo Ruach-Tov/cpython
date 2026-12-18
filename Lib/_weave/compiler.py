@@ -1,5 +1,6 @@
 """Explicit compiler for trusted standalone Python source with standard bindings."""
 import ast
+from . import walk
 from itertools import permutations
 from math import factorial
 
@@ -90,7 +91,7 @@ def translate(source, automatic):
                     and isinstance(stmt.target, ast.Name) and stmt.target.id in accum)
             updated.add(stmt.target.id)
         locals_ = set()
-        for node in ast.walk(stmt.value):
+        for node in walk(stmt.value):
             require(isinstance(node, (ast.Name, ast.Load, ast.Store, ast.Constant,
                     ast.Subscript, ast.BinOp, ast.Add, ast.Mult, ast.Pow, ast.Mod,
                     ast.FloorDiv, ast.Call, ast.GeneratorExp, ast.comprehension)))
@@ -109,7 +110,7 @@ def translate(source, automatic):
                 require(node.id not in accum)
             if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name):
                 require(node.value.id in ('a', 'p'))
-        for node in ast.walk(stmt.value):
+        for node in walk(stmt.value):
             if isinstance(node, ast.Name):
                 require(node.id in assigned | locals_ | {'a','n','p','range','sum','max'})
         if isinstance(stmt, ast.Assign):

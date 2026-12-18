@@ -1,6 +1,5 @@
-"""Time the guarded plan without diagnostic construction in a disposable copy."""
+"""Time the guarded plan using the interpreter’s quiet mode."""
 from pathlib import Path
-from shutil import copytree
 from statistics import median
 import subprocess
 import sys
@@ -8,22 +7,8 @@ from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
 
-def quiet_copy(directory):
-    # The public flag always reports. Strip reporting only in a temporary
-    # package alongside the test script, keeping plan selection and guards.
-    lib = Path(__file__).resolve().parents[4] / 'Lib'
-    package = copytree(lib / '_weave', directory / '_weave',
-                       ignore=lambda path, names: {'__pycache__'})
-    module = package / 'explain.py'
-    s = module.read_text()
-    s = s[:s.index('        if plan.trace')] + s[s.index('        return result'):]
-    s = s[:s.index("        report(location, f'uniform")] + s[s.index('    return tree if changed'):]
-    module.write_text(''.join(line for line in s.splitlines(True)
-                              if not line.lstrip().startswith('report(')))
-
-
 def invoke(script, enabled):
-    flags = ['-X', 'weave=explain'] if enabled else []
+    flags = ['-X', 'weave=on'] if enabled else []
     return subprocess.run([sys.executable, *flags, script], check=True, capture_output=True)
 
 
@@ -78,6 +63,5 @@ def measure(directory, n):
 if __name__ == '__main__':
     with TemporaryDirectory() as folder:
         directory = Path(folder)
-        quiet_copy(directory)
         for n in (4, 8, 9):
             measure(directory, n)

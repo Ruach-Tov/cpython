@@ -1,11 +1,21 @@
 """Estimate a warm execution crossover from source shape, once at translation."""
 import ast
-from collections import namedtuple
+from . import walk
 from math import factorial, perm
 
 
-class Cost(namedtuple('Cost', 'reads generators width updates')):
-    __slots__ = ()
+class Cost:
+    __slots__ = ('reads', 'generators', 'width', 'updates')
+
+    def __init__(self, reads, generators, width, updates):
+        self.reads = reads
+        self.generators = generators
+        self.width = width
+        self.updates = updates
+
+    def __repr__(self):
+        return (f'Cost(reads={self.reads}, generators={self.generators}, '
+                f'width={self.width}, updates={self.updates})')
 
     def estimates(self, n):
         """Rough nanosecond weights for small inputs on the development host."""
@@ -30,7 +40,7 @@ def analyze(loop):
         updates += isinstance(stmt, ast.AugAssign)
         # A generator body is repeated over its range. Estimate its local
         # support separately from other sums in the same product.
-        for node in ast.walk(stmt.value):
+        for node in walk(stmt.value):
             if isinstance(node, ast.GeneratorExp):
                 generators += 1
             if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Subscript):

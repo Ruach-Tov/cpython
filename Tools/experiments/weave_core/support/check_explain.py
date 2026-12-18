@@ -24,6 +24,10 @@ class ExplainTests(unittest.TestCase):
             p = Path(d, 'accountant.py')
             p.write_text(source, encoding='utf-8')
             baseline = run(p, *flags)
+            quiet = run(p, *flags, '-X', 'weave=on')
+            self.assertEqual(quiet.returncode, status, quiet.stderr)
+            self.assertEqual(quiet.stdout, baseline.stdout)
+            self.assertNotIn('[weave]', quiet.stderr)
             report = run(p, *flags, '-X', 'weave=explain')
             self.assertEqual(baseline.returncode, status, baseline.stderr)
             self.assertEqual(report.returncode, status, report.stderr)
@@ -139,6 +143,61 @@ print(expected_cost(a))
 a = [[i*i + 3*j for i in range(6)] for j in range(6)]
 print(expected_cost(a))
 """)
+
+    def test_native_skip(self):
+        source = """
+import sys
+def total(values):
+    n = len(values)
+    result = 0
+    for i in range(n):
+        result += values[i]
+    return result
+print(total([3, 4]))
+print(sorted(name for name in sys.modules
+             if name in ('ast', '_ast') or name.startswith('_weave')))
+"""
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'ordinary.py')
+            path.write_text(source)
+            proc = run(path, '-I', '-S', '-X', 'weave=on')
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, '7\n[]\n')
+            self.assertEqual(proc.stderr, '')
+
+    def test_quiet_recognition(self):
+        alias = HEADER.replace('    employees =', '    f = permutations\n'
+                              '    g = f\n    employees =').replace('in permutations(', 'in g(')
+        normalized = HEADER.replace('in permutations(', 'in ｐermutations(')
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'case.py')
+            for header in (HEADER, alias, normalized):
+                path.write_text(header + """
+import sys
+assert '_@weave:6' in globals()
+assert 'collections' not in sys.modules
+assert expected_cost([[1] * 8 for _ in range(8)]) == 8.0
+assert '_weave.runtime' not in sys.modules
+""", encoding='utf-8')
+                proc = run(path, '-I', '-S', '-X', 'weave=on')
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual((proc.stdout, proc.stderr), ('', ''))
+
+    def test_gate_in_isolation(self):
+        # Combining all spellings in one file can hide a false negative
+        # because a single match enables recognition of the entire module.
+        imports = ('from fractions import Fraction\nfrom math import factorial\n'
+                   'from itertools import permutations\n')
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'candidate.py')
+            for family, j, source, positive in cases():
+                with self.subTest(family=family, variant=j):
+                    path.write_text(imports + source +
+                                    "\nprint(any(k.startswith('_@weave:') for k in globals()))\n")
+                    proc = run(path, '-I', '-S', '-X', 'weave=on')
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    self.assertEqual(proc.stdout.strip(), str(positive))
+                    self.assertEqual(proc.stderr, '')
 
     def test_other_modes(self):
         for mode in ('off', 'exact', 'preserve'):

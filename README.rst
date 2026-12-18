@@ -9,8 +9,8 @@ Try the first example to see how it averages 40,320 assignments by reading
 just 64 costs. The guide starts with the tagged build, then covers the
 separate JSON, Unicode and exact arithmetic experiments.
 
-`User’s guide (PDF) <https://github.com/Ruach-Tov/cpython/blob/03844c5bb500937de174f829fdc4461d9bb91a94/Doc/weave/Weave-Users-Guide.pdf>`__ ·
-`Read online <https://github.com/Ruach-Tov/cpython/blob/03844c5bb500937de174f829fdc4461d9bb91a94/Doc/weave/Weave-Users-Guide.md>`__ ·
+`User’s guide (PDF) <https://github.com/Ruach-Tov/cpython/blob/e71026070bbccc1fb1f65232f1a45bdf4b5517db/Doc/weave/Weave-Users-Guide.pdf>`__ ·
+`Read online <https://github.com/Ruach-Tov/cpython/blob/e71026070bbccc1fb1f65232f1a45bdf4b5517db/Doc/weave/Weave-Users-Guide.md>`__ ·
 `Tagged build source <https://github.com/Ruach-Tov/cpython/releases/tag/weave-rolling-moments-v1>`__
 
 .. image:: https://github.com/python/cpython/actions/workflows/build.yml/badge.svg?branch=main&event=push

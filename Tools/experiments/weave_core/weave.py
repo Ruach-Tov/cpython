@@ -245,6 +245,7 @@ def inferred(source, destination, expressions, where, comparisons, attributes, r
         program = _unified.compile(plan.edges, plan.code, -1, True, plan.roots,
                                    plan.graph, tests)
         plan = replace(plan, program=program)
+    text_mask = 0
     if render:
         framing, parts = render
         literals = list(framing)
@@ -263,14 +264,20 @@ def inferred(source, destination, expressions, where, comparisons, attributes, r
         headers = tuple(path[0] for path in plan.paths)
         mode = 2 if destination == 'html-utf8' else 1
 
-        def render_csv(doc):
-            if _EXCEL is None or csv.get_dialect('excel') is not _EXCEL:
-                return NotImplemented
-            return _unified._csv_output(plan.program, doc, headers,
-                                        csv.field_size_limit(), spec, mode)
-        return render_csv
-    spec = None
-    if destination != 'sum':
+        if source == 'csv':
+            def render_csv(doc):
+                if _EXCEL is None or csv.get_dialect('excel') is not _EXCEL:
+                    return NotImplemented
+                return _unified._csv_output(plan.program, doc, headers,
+                                            csv.field_size_limit(), spec, mode)
+            return render_csv
+        if source not in ('xml', 'json'):
+            raise ValueError('unsupported render source')
+        text_mask = sum(1 << i for i, key in enumerate(keys) if key in attributes)
+        spec = mode, spec
+    elif destination == 'sum':
+        spec = None
+    else:
         code = bytes(b for _, slot in projection.columns for b in (INTEGER_RESULT, slot))
         spec = (), code, -1 if destination == 'list' else -2, 0
     if source == 'dict':
@@ -280,7 +287,7 @@ def inferred(source, destination, expressions, where, comparisons, attributes, r
         mask = sum(1 << i for i, (key,) in enumerate(plan.paths) if key in attributes)
 
         def read(doc):
-            target = _unified.target(plan.program, 'row', mask, spec)
+            target = _unified.target(plan.program, 'row', mask, spec, text_mask)
             parser = _xml.XMLParser(target=target)
             parser._select_text(_unified.TEXT, True)
             parser._select_events(_unified.EVENTS)

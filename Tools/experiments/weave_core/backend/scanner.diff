@@ -819,7 +819,7 @@
 +    Py_DECREF(memo.keys.dict);
 +    if (rval == NULL) {
 +        if (memo.matrix) Py_DECREF(matrix.buffer);
-+        else if (spec) json_writer_discard(&output.writer);
++        else if (spec) discard_output(&output);
 +        if (render) json_writer_discard(&writer);
          return NULL;
 +    }
@@ -834,7 +834,7 @@
 +    else if (spec) {
 +        Py_DECREF(rval);
 +        if (memo.failed) {
-+            json_writer_discard(&output.writer);
++            discard_output(&output);
 +            rval = Py_NewRef(Py_NotImplemented);
 +        }
 +        else if (!(rval = finish_output(&output))) return NULL;

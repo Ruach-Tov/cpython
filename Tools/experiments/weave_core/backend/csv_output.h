@@ -64,7 +64,7 @@ csv_output(PyObject *self, PyObject *args)
     }
     Output out = {.render = render};
     if (open_output(&out, spec, p, text) < 0) return NULL;
-    out.csv = s;
+    out.raw = s;
     Py_ssize_t textcol[DEMAND_SLOTS], lens[DEMAND_SLOTS];
     const char *names[DEMAND_SLOTS];
     for (int k = 0; k < out.count; k++) {

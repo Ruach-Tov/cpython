@@ -272,6 +272,68 @@ for run in 1 2; do
 done
 ```
 
+## JSON and XML to HTML
+
+The same literal wrappers, separator, f-string, html.escape quote policy and
+optional strict UTF-8 encoding now work for JSON and XML. Rebuild the optional
+package after updating the branch. Try the [complete examples](integration/bench_sources.py)
+as a main script with `-X weave=explain`.
+
+```python
+def json_page(doc):
+    rows = json.loads(doc)
+    return ('<ul>' + '\n'.join(
+        f'<li>{html.escape(r["name"])}: {r["q"]*r["price"]}</li>'
+        for r in rows if r['q'] >= 16) + '</ul>').encode()
+
+def xml_page(doc):
+    rows = ET.fromstring(doc).findall('row')
+    return ('<ul>' + '\n'.join(
+        f'<li>{html.escape(r.findtext("name"))}: {int(r.attrib["q"])*int(r.findtext("price"))}</li>'
+        for r in rows if int(r.attrib['q']) >= 16) + '</ul>').encode()
+```
+
+JSON uses the last occurrence of each key. The writer borrows unescaped ASCII
+spans and decodes other selected strings before escaping. It can allocate
+temporary strings for escapes and non-ASCII documents. XML accepts direct
+findtext children and row attributes via attrib or get. The first matching child
+wins. The reader copies selected Expat fragments into a reusable UTF-8 buffer
+because callbacks borrow their data. Scratch storage scales with selected text
+in the largest row. The input document and final result are still resident.
+
+Use distinct XML names for text and arithmetic and for attributes and children.
+Mixed content inside selected text, missing required fields and unsupported
+values resume ordinary Python. The entire output stays private until parsing
+finishes, including when a later syntax error invalidates earlier rows.
+No external writes or general HTML parsing are involved.
+
+### Matched warm measurements
+
+Each function renders the same 512 accepted records from 1,024 rows on a
+Linux x86-64 GIL build. The XML fixture also supplies the name as an attribute
+for the attribute test. Compare modes within each format. Input creation,
+startup and first binding are excluded. Each figure is a median of four process
+medians in microseconds, each with seven batches of 20 calls. The shared host
+showed substantial variation, especially for XML. See the [individual measurements](integration/sources.csv).
+
+| Input | Name | Off, µs | On, µs | Off / on |
+|---|---|---:|---:|---:|
+| CSV | Plain | 1593.15 | 106.98 | 14.89× |
+| JSON | Plain | 694.12 | 255.56 | 2.72× |
+| XML | Plain | 1906.88 | 723.84 | 2.63× |
+| CSV | Mixed Unicode | 2003.94 | 110.09 | 18.20× |
+| JSON | Mixed Unicode | 932.65 | 272.32 | 3.42× |
+| XML | Mixed Unicode | 3095.72 | 1697.94 | 1.82× |
+
+```sh
+./python -I Tools/experiments/weave_core/integration/check_html.py
+bench=Tools/experiments/weave_core/integration/bench_sources.py
+./python -I -X weave=explain "$bench"
+for mode in off on on off off on on off; do
+    taskset -c 2 ./python -I -X weave="$mode" "$bench"
+done
+```
+
 ## Integration measurements
 
 The [original audit](integration/README.md) saw 126 of 192 native calls succeed.

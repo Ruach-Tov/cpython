@@ -11,13 +11,13 @@ typedef struct {
 
 typedef struct Output {
     JSONWriter writer;
-    int render;  /* CSV only: 1 for HTML str, 2 for HTML bytes */
+    int render;  /* 1 for HTML str, 2 for HTML bytes */
     PyBytesWriter *bytes;
     PyObject *source, *strings, *keys;
     const unsigned char *code;
     Py_ssize_t size;
     int count, emitted;
-    const char *csv;
+    const char *raw;  /* CSV document or XML row buffer */
     Span spans[DEMAND_SLOTS];
 } Output;
 
@@ -48,9 +48,8 @@ output_string(Output *o, PyObject *text)
    scanner validates quote pairs. Consume each pair as one logical quote
    before escaping, and never rescan a replacement's ampersand. */
 static int
-html_span(Output *o, Span span, int quotes)
+html_span(Output *o, const char *s, Span span, int quotes)
 {
-    const char *s = o->csv + span.start;
     Py_ssize_t start = 0;
     for (Py_ssize_t i = 0; i < span.size; i++) {
         unsigned char ch = (unsigned char)s[i];
@@ -68,6 +67,26 @@ html_span(Output *o, Span span, int quotes)
     return start == span.size ? 0 : output_utf8(o, s + start, span.size - start);
 }
 
+/* JSON positions are Unicode character offsets. Only unescaped ASCII
+   strings can borrow byte spans directly. Decode other selected values
+   after duplicate resolution and the predicate have settled. */
+static int
+html_field(Output *o, Span span, int quotes)
+{
+    if (o->raw) return html_span(o, o->raw + span.start, span, quotes);
+    if (PyUnicode_IS_ASCII(o->source)) {
+        const char *data = (const char *)PyUnicode_DATA(o->source) + span.start;
+        if (!memchr(data, 92, span.size)) return html_span(o, data, span, quotes);
+    }
+    Py_ssize_t end;
+    PyObject *text = scanstring_unicode(o->source, span.start, 1, &end);
+    if (!text) return -1;
+    const char *data = PyUnicode_AsUTF8AndSize(text, &span.size);
+    int rc = data ? html_span(o, data, span, quotes) : -1;
+    Py_DECREF(text);
+    return rc;
+}
+
 static int
 literal(Output *o, int i)
 {
@@ -78,6 +97,14 @@ static int
 open_output(Output *o, PyObject *spec, Program *p, PyObject *source)
 {
     PyObject *code;
+    if (PyTuple_CheckExact(spec) && PyTuple_GET_SIZE(spec) == 2) {
+        PyObject *mode = PyTuple_GET_ITEM(spec, 0);
+        if (!PyLong_CheckExact(mode)) goto invalid;
+        long value = PyLong_AsLong(mode);
+        if (value != 1 && value != 2) goto invalid;
+        o->render = (int)value;
+        spec = PyTuple_GET_ITEM(spec, 1);
+    }
     if (!PyTuple_CheckExact(spec) || PyTuple_GET_SIZE(spec) != 3) goto invalid;
     o->strings = PyTuple_GET_ITEM(spec, 0);
     o->keys = PyTuple_GET_ITEM(spec, 1);
@@ -167,12 +194,12 @@ csv_cell(PyUnicodeWriter *w, PyObject *s, int single)
 static int
 emit_text(Output *o, Span span, int op)
 {
-    if (o->render) return html_span(o, span, op == HTML_TEXT);
+    if (o->render) return html_field(o, span, op == HTML_TEXT);
     PyUnicodeWriter *w = o->writer.tail;
     Py_ssize_t n = span.size;
     PyObject *s;
-    if (o->csv) {
-        const char *raw = o->csv + span.start;
+    if (o->raw) {
+        const char *raw = o->raw + span.start;
         if (op != JSON_TEXT) {
             int quote = span.doubled || (op == CSV_SINGLE && !n) ||
                 memchr(raw, ',', n) || memchr(raw, '\r', n) || memchr(raw, '\n', n);

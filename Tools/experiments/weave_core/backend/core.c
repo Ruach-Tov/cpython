@@ -277,6 +277,10 @@ typedef struct {
     int state, failed, pending, digits, sign;
     uint64_t magnitude;
     int check_only, comparison;
+    PyBytesWriter *text;
+    uint32_t text_attributes;
+    int capture;
+    const char *names[DEMAND_SLOTS];
 } Target;
 
 static inline int
@@ -322,10 +326,44 @@ begin_number(Target *t, int slot)
     t->magnitude = 0;
 }
 
+/* Expat owns the callback buffers. Keep offsets, never pointers, across
+   chunks. Reuse one scratch buffer for all selected text in a single row. */
+static int
+select_text_field(Target *t, const char *name, int attribute)
+{
+    Output *o = &t->sink.text;
+    for (int i = 0; i < o->count; i++) {
+        if (!!(t->text_attributes & BIT(i)) == attribute &&
+            strcmp(t->names[i], name) == 0) {
+            if (o->spans[i].start >= 0) return -1;  /* findtext takes the first */
+            o->spans[i] = (Span){PyBytesWriter_GetSize(t->text), 0, 0};
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void
+save_text(Target *t, int slot, const char *data, Py_ssize_t length)
+{
+    if (PyBytesWriter_WriteBytes(t->text, data, length) < 0) {
+        /* The void Expat callback cannot return an allocation exception.
+           Abandon the private result and let the original script replay. */
+        PyErr_Clear();
+        t->failed = 1;
+        return;
+    }
+    t->sink.text.spans[slot].size += length;
+}
+
 static int
 consume(PyObject *obj, const char *data, Py_ssize_t n, int direct)
 {
     Target *t = (Target *)obj;
+    if (!t->failed && t->capture >= 0) {
+        save_text(t, t->capture, data, n);
+        return 1;
+    }
     if (t->failed || t->pending < 0 || t->digits < 0) return 1;
     for (Py_ssize_t i = 0; i < n; i++) {
         if (!t->digits && !t->sign && (data[i] == '+' || data[i] == '-')) {
@@ -378,11 +416,32 @@ enter(PyObject *obj, const char *name, const char **attrs)
             t->skip = t->depth;
             return;
         }
+        if (t->text) {
+            if (PyBytesWriter_Resize(t->text, 0) < 0) {
+                PyErr_Clear();
+                t->failed = 1;
+                return;
+            }
+            reset_spans(&t->sink.text);
+            for (const char **a = attrs; *a && t->text_attributes; a += 2) {
+                int slot = select_text_field(t, a[0], 1);
+                if (slot >= 0) save_text(t, slot, a[1], (Py_ssize_t)strlen(a[1]));
+                if (t->failed) return;
+            }
+        }
         reset_row(&t->row);
         t->remaining = wanted(&t->row) & states->needs;
         t->state = 0;
     }
     else {
+        if (t->capture >= 0) {
+            t->failed = 1;  /* mixed content */
+            return;
+        }
+        if (t->text && t->depth == 3) {
+            t->capture = select_text_field(t, name, 0);
+            if (t->capture >= 0) return;
+        }
         if (!t->remaining) {
             t->skip = t->depth;
             return;
@@ -419,10 +478,12 @@ leave(PyObject *obj)
 {
     Target *t = (Target *)obj;
     if (t->skip == t->depth) t->skip = 0;
+    else if (t->capture >= 0) t->capture = -1;
     else if (!t->failed && !t->skip && t->depth >= 2) {
         if (t->pending >= 0) commit_number(t);
         if (t->depth == 2) {
             if (!t->failed) {
+                if (t->text) t->sink.text.raw = PyBytesWriter_GetData(t->text);
                 int rc = accept(&t->sink, &t->row);
                 if (rc <= 0) t->failed = 1;
                 if (rc < 0) return -1;
@@ -453,7 +514,9 @@ static void
 dispose(Target *t)
 {
     clear_carries(&t->row);
-    discard(&t->sink);
+    if (t->text) PyBytesWriter_Discard(t->text);
+    if (t->sink.kind == TEXT_OUT) discard_output(&t->sink.text);
+    else discard(&t->sink);
     Py_DECREF(t->owner);
     Py_TYPE(t)->tp_free((PyObject *)t);
 }
@@ -479,8 +542,9 @@ static PyObject *
 new_target(PyObject *module, PyObject *args)
 {
     PyObject *owner, *record, *spec = Py_None;
-    unsigned attributes;
-    if (!PyArg_ParseTuple(args, "OOI|O", &owner, &record, &attributes, &spec)) return NULL;
+    unsigned attributes, text_attributes = 0;
+    if (!PyArg_ParseTuple(args, "OOI|OI", &owner, &record, &attributes,
+                          &spec, &text_attributes)) return NULL;
     if (!PyUnicode_CheckExact(record) || !PyUnicode_GET_LENGTH(record)) {
         PyErr_SetString(PyExc_ValueError, "invalid XML record name");
         return NULL;
@@ -496,7 +560,29 @@ new_target(PyObject *module, PyObject *args)
     }
     t->attributes = attributes;
     t->row.p = p;
-    if (bind_sink(&t->sink, p, spec) < 0) {
+    t->capture = -1;
+    if (PyTuple_CheckExact(spec) && PyTuple_GET_SIZE(spec) == 2) {
+        Output *o = &t->sink.text;
+        if (open_output(o, spec, p, NULL) < 0) {
+            Py_DECREF(t);
+            return NULL;
+        }
+        t->sink.kind = TEXT_OUT;
+        t->text_attributes = text_attributes;
+        t->text = PyBytesWriter_Create(0);
+        if (!t->text) {
+            Py_DECREF(t);
+            return NULL;
+        }
+        for (int i = 0; i < o->count; i++) {
+            t->names[i] = PyUnicode_AsUTF8(PyTuple_GET_ITEM(o->keys, i));
+            if (!t->names[i]) {
+                Py_DECREF(t);
+                return NULL;
+            }
+        }
+    }
+    else if (bind_sink(&t->sink, p, spec) < 0) {
         Py_DECREF(t);
         return NULL;
     }

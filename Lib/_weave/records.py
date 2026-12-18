@@ -23,6 +23,26 @@ class Fields:
         self.attributes = set()
         self.children = set()
         self.tests = {}
+        self.text_attributes = set()
+        self.text_children = set()
+
+    def text_key(self, node):
+        if self.kind != 'xml':
+            match node:
+                case ast.Subscript(ast.Name(row), ast.Constant(str(key))) if row == self.row:
+                    return key
+            raise Unsupported
+        match node:
+            case ast.Call(ast.Attribute(ast.Name(row), 'findtext'), [ast.Constant(str(key))], []):
+                self.text_children.add(key)
+            case (ast.Subscript(ast.Attribute(ast.Name(row), 'attrib'), ast.Constant(str(key))) |
+                  ast.Call(ast.Attribute(ast.Name(row), 'get'), [ast.Constant(str(key))], [])):
+                self.text_attributes.add(key)
+            case _:
+                raise Unsupported
+        if row != self.row or not key.isascii() or not key.isidentifier():
+            raise Unsupported
+        return key
 
     def read(self, node):
         if self.kind in ('csv', 'xml'):
@@ -133,8 +153,8 @@ def template(item, fields):
             case ast.FormattedValue(value, -1, None):
                 match value:
                     case ast.Call(ast.Attribute(ast.Name('html'), 'escape'),
-                                  [ast.Subscript(ast.Name(row), ast.Constant(str(key))), *args],
-                                  options) if row == fields.row:
+                                  [operand, *args], options):
+                        key = fields.text_key(operand)
                         match args, options:
                             case [], []:
                                 quote = True
@@ -251,7 +271,7 @@ def reduction(fn):
         return
     try:
         if render:
-            if kind != 'csv':
+            if kind not in ('csv', 'json', 'xml'):
                 return
             expressions, parts = template(item, fields)
             render = render, parts
@@ -260,8 +280,16 @@ def reduction(fn):
         where = ' and '.join(fields.condition(test) for test in tests) or None
     except Unsupported:
         return
+    if render and kind == 'xml':
+        # A selector has a single interpretation in the event reader.
+        if (fields.text_children & fields.text_attributes or
+                (fields.text_children | fields.text_attributes) & (fields.children | fields.attributes)):
+            return
+        fields.attributes.update(fields.text_attributes)
     # Repeated raw reads from one decoded object must alias, even for
     # integers outside the small integer cache. Replaying preserves this.
+    if kind == 'json' and render and any(e in fields.tests for e in expressions):
+        return  # a projected boolean must keep its spelling
     if kind == 'json' and dest == 'tuple-list':
         direct = [expr for expr in expressions if expr.isidentifier()]
         if len(set(direct)) != len(direct):

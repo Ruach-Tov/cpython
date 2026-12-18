@@ -8,6 +8,9 @@ import unittest
 SOURCE = Path(__file__).with_name('bench_html.py').read_text().split("if __name__")[0]
 
 
+SOURCES = Path(__file__).with_name('bench_sources.py').read_text().split("if __name__")[0]
+
+
 class RenderTests(unittest.TestCase):
     def compare(self, script):
         with tempfile.TemporaryDirectory() as tmp:
@@ -67,6 +70,54 @@ attempt(data)
 html.escape = old
 csv.field_size_limit(3)
 attempt(data)
+''')
+        self.assertIn('changed html.escape', log)
+        self.assertIn('original Python', log)
+
+    def test_shared_renderers(self):
+        log = self.compare(SOURCES + r'''
+import random
+rng = random.Random(912)
+for i in range(250):
+    rows = [dict(name=''.join(rng.choices("abc,<&>'\"🌾é東", k=rng.randrange(35))),
+                 q=rng.randrange(32), price=rng.choice([-2**63, 7, 2**62]))
+            for _ in range(rng.randrange(10))]
+    c, j, x = documents(rows, bool(i % 2))
+    a, b, d = csv_page(c), json_page(j), xml_page(x)
+    assert type(a) is type(b) is type(d) is bytes and a == b == d
+    t, u = json_text(j), xml_text(x)
+    assert type(t) is type(u) is str and t == u
+    print(a, repr(t))
+''')
+        for src in ('json', 'xml'):
+            for dest in ('html', 'html-utf8'):
+                self.assertEqual(log.count(f'Core {src} -> {dest} |'), 250, src)
+
+    def test_source_semantics(self):
+        log = self.compare(SOURCES + r'''
+def attempt(fn, doc):
+    try:
+        print(repr(fn(doc)))
+    except Exception as exc:
+        print(type(exc).__name__, exc.args)
+for doc in ('[{"q":17,"price":2,"name":"first","name":"last"}]',
+            '[{"q":17,"price":2,"name":"first","name":false}]',
+            '[{"q":17,"price":2,"name":"a","q":1}, {"q":0}]',
+            '[{"q":17,"price":2,"name":"\\u003c"}]',
+            '[{"q":17,"price":2,"name":"\ud800"}]',
+            '[{"q":17,"price":2,"name":"a"},', '[{"q":17}]'):
+    attempt(json_page, doc)
+attempt(json_text, '[{"name":"\ud800"}]')
+for child in ('<name/>', '<name>A&amp;<![CDATA[>]]>B</name><name>lost</name>',
+              '<name>first<x/>tail</name>', '', '<name>bad', '<name>🌾</name>'):
+    attempt(xml_page, '<d><row q="20"><price>8</price>'+child+'</row></d>')
+attempt(xml_page, '<d><row q="0"/><row q="17"><name>ok</name><price>8</price></row></d>')
+attempt(xml_text, '<d><row name="a&amp;b"/><row/></d>')
+attempt(xml_text, '<d><row name="a&amp;b"/></d>trailing')
+attempt(xml_text, '<d><row name="&quot; &lt;"/></d>')
+print(xml_page('<d><row q="17"><name>' + 'a&amp;'*10000 + '</name><price>7</price></row></d>')[-14:])
+html.escape = lambda s, quote=True: 'override'
+print(json_text('[{"name":"a"}]'), xml_text('<d><row name="a"/></d>'))
 ''')
         self.assertIn('changed html.escape', log)
         self.assertIn('original Python', log)

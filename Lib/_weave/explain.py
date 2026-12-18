@@ -1,4 +1,4 @@
-"""Opt-in diagnostics for permutation, pairwise and window reductions in the command-line script."""
+"""Opt-in diagnostics for permutation, pairwise, window and record reductions in the command-line script."""
 import ast
 from . import walk
 from itertools import permutations
@@ -55,7 +55,8 @@ def instrument(tree, filename, namespace, explain=True):
             continue
         names = {node.id for node in walk(fn) if isinstance(node, ast.Name)}
         location = f'{filename}:{fn.lineno} {fn.name}'
-        if 'permutations' in names:
+        # Quiet mode already installed lazy guards for the other families.
+        if explain and 'permutations' in names:
             candidates += 1
             from .compiler import compile_tree
             plan = compile_tree(ast.Module(body=[fn], type_ignores=[]), lambda _: None)
@@ -70,7 +71,7 @@ def instrument(tree, filename, namespace, explain=True):
             if explain:
                 report(location, f'uniform permutation average | estimated width {plan.model.width}'
                                  f' | try reduction at n >= {plan.crossover}')
-        elif window_syntax(fn):
+        elif explain and window_syntax(fn):
             candidates += 1
             from .windows import recognize
             runner = recognize(fn, location if explain else None)
@@ -78,7 +79,7 @@ def instrument(tree, filename, namespace, explain=True):
                 if explain:
                     report(location, 'original Python | unsupported window expression')
                 continue
-        elif pair_syntax(fn):
+        elif explain and pair_syntax(fn):
             candidates += 1
             from .moments import recognize
             runner = recognize(fn, location if explain else None)
@@ -87,7 +88,11 @@ def instrument(tree, filename, namespace, explain=True):
                     report(location, 'original Python | unsupported pairwise expression')
                 continue
         else:
-            continue
+            from .records import recognize
+            runner = recognize(fn, location if explain else None)
+            if runner is None:
+                continue
+            candidates += 1
 
         # These names cannot collide with Python identifiers. Calling through
         # the module dictionary keeps the source signature and keyword binding.

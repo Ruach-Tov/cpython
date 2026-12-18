@@ -1647,6 +1647,52 @@ weave_window_candidate(asdl_stmt_seq *body, Py_ssize_t n)
     return weave_sum_cost(item, 6);
 }
 
+/* Record recognition captures standard bindings before the script runs.
+   Only request the Python pass for plausible single-row expressions. */
+static int
+weave_record_candidate(stmt_ty fn)
+{
+    if (fn->kind != FunctionDef_kind ||
+        asdl_seq_LEN(fn->v.FunctionDef.args->args) != 1) {
+        return 0;
+    }
+    asdl_stmt_seq *body = fn->v.FunctionDef.body;
+    Py_ssize_t n = asdl_seq_LEN(body);
+    if (n < 1 || n > 4 || asdl_seq_GET(body, n-1)->kind != Return_kind) {
+        return 0;
+    }
+    expr_ty item;
+    if (n <= 2) {
+        expr_ty call = asdl_seq_GET(body, n-1)->v.Return.value;
+        if (!call || weave_sum_cost(call, 0) != 2) {
+            return 0;
+        }
+        expr_ty gen = asdl_seq_GET(call->v.Call.args, 0);
+        if (asdl_seq_LEN(gen->v.GeneratorExp.generators) != 1) {
+            return 0;
+        }
+        item = gen->v.GeneratorExp.elt;
+    }
+    else {
+        stmt_ty loop = asdl_seq_GET(body, n-2);
+        if (loop->kind != For_kind || asdl_seq_LEN(loop->v.For.body) != 1) {
+            return 0;
+        }
+        stmt_ty update = asdl_seq_GET(loop->v.For.body, 0);
+        if (update->kind != AugAssign_kind || update->v.AugAssign.op != Add) {
+            return 0;
+        }
+        item = update->v.AugAssign.value;
+    }
+    if (item->kind == BinOp_kind) {
+        item = item->v.BinOp.left;
+    }
+    return item->kind == Subscript_kind &&
+           item->v.Subscript.value->kind == Name_kind &&
+           item->v.Subscript.slice->kind == Constant_kind &&
+           PyUnicode_Check(item->v.Subscript.slice->v.Constant.value);
+}
+
 static int
 weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
                  const char *source)
@@ -1656,6 +1702,7 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
     }
     int line = 1;
     asdl_stmt_seq *module = mod->v.Module.body;
+    int records = 0;
     for (Py_ssize_t i = 0; i < asdl_seq_LEN(module); i++) {
         stmt_ty fn = asdl_seq_GET(module, i);
         if (fn->kind != FunctionDef_kind) {
@@ -1678,6 +1725,10 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         }
         asdl_stmt_seq *body = fn->v.FunctionDef.body;
         Py_ssize_t n = asdl_seq_LEN(body);
+        if (weave_record_candidate(fn)) {
+            records = 1;
+            continue;
+        }
         int cost = arity >= 2 ? weave_window_candidate(body, n) : 0;
         if (arity >= 2 && !cost) {
             continue;
@@ -1746,7 +1797,7 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
             return -1;
         }
     }
-    return 0;
+    return records;
 }
 
 /* Only the command-line source file participates. Never reopen the script. */

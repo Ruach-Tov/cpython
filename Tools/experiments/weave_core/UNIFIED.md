@@ -57,10 +57,55 @@ directly. The build does not replay the historical experiment chain.
 The public modules retain their names and identities. The private XML parser
 raises the public ElementTree ParseError directly.
 
-Free-threaded builds, subinterpreters, packaging for distribution, automatic
-recognition of record loops, the historical JSON encoder and experimental
+Free-threaded builds, subinterpreters, packaging for distribution,
+the historical JSON encoder and experimental
 formatting bytecodes are outside this step. The compilers still use separate
 internal programs. Keep using the historical builds to reproduce their results.
+
+## Automatic record sums
+
+With the optional package built, run a main script under `-X weave=on` or
+`-X weave=explain`. The [original JSON inference experiment](../json_segments/decode/infer/README.md)
+used an import hook. The unified interpreter can now run its total and prices
+examples directly in a script, alongside loops over dictionaries.
+
+```python
+import json
+
+def total(document):
+    return sum(row['price'] * row['quantity'] for row in json.loads(document))
+
+def subtotal(rows):
+    n = 0
+    for row in rows:
+        n += row['price'] * row['quantity']
+    return n
+
+rows = [{"price": 7, "quantity": 3}]
+print(total(json.dumps(rows)), subtotal(rows))
+```
+
+Both return 21. Explain mode reports `Core json -> sum | inferred price*quantity`
+and `Core dict -> sum | inferred price*quantity`. The plan binds on first use.
+A plausible candidate can load the AST machinery at startup, and JSON recognition
+imports json before the script runs. Measure cold starts separately.
+
+The recognizer accepts plain one-argument top-level functions, a single literal
+field or two fields combined by +, - or *, and an optional local for the source.
+Keys must be ASCII Python identifiers excluding keywords. Inputs are exact lists
+or tuples of dictionaries, or a JSON array string passed to json.loads.
+Use trusted scripts with standard modules and stable inputs. When native reading
+declines, the original function runs without Core's explicit int conversion.
+Filters, projection lists, CSV and XML loops remain outside this recognizer.
+
+Run the [differential tests](integration/check_records.py) and
+[warm benchmark](integration/bench_records.py) from the repository root.
+
+```sh
+./python -I Tools/experiments/weave_core/integration/check_records.py
+./python -I Tools/experiments/weave_core/integration/bench_records.py
+./python -I -X weave=on Tools/experiments/weave_core/integration/bench_records.py
+```
 
 ## Integration measurements
 

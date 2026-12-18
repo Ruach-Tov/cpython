@@ -195,7 +195,82 @@ and [independent decisions](https://github.com/Ruach-Tov/cpython/commit/987ec91a
 supply the basis for these plans. The separate experiments with
 [bounded UTF-8 conversion and borrowed spans](https://github.com/Ruach-Tov/cpython/commit/e32cb05a8a1b29f2711b39edd8284470064a7db6)
 and [nested HTML escaping and JSON quoting](https://github.com/Ruach-Tov/cpython/commit/a469402b122aedb47bd424a78a8800c4b38440cc)
-address output assembly. This build adds no HTML parser or automatic UTF-8 writer.
+address output assembly. The CSV renderer shares the Unicode experiment’s
+HTML entity table. It writes the requested output directly in one traversal.
+
+## From CSV to HTML and UTF-8
+
+Rebuild the interpreter and private package together. Save this as a main script
+and try it with `./python -I -X weave=explain example.py`.
+
+```python
+import csv
+import html
+import io
+
+def page(doc):
+    rows = csv.DictReader(io.StringIO(doc, newline=''))
+    return ('<table>' + '\n'.join(
+        f'<tr><td>{html.escape(r["name"])}</td><td>{int(r["qty"]) * int(r["price"])}</td></tr>'
+        for r in rows if int(r['qty']) >= 16
+    ) + '</table>').encode('utf-8')
+
+print(page('name,qty,price\nA&B,16,3\nC,1,5\n'))
+```
+
+The result is `b'<table><tr><td>A&amp;B</td><td>48</td></tr></table>'`.
+The diagnostic includes `Core csv -> html-utf8`. Omit the final encode to
+get Unicode and `Core csv -> html`.
+
+The recognizer accepts a literal separator joining a single generator or list
+comprehension of f-strings. Optional literal wrappers surround the join.
+Use at least one html.escape call on a literal CSV key, with an optional
+literal Boolean quote argument. Numeric fields follow the integer rules above.
+Custom formatting, implicit escaping of raw fields, other codecs and arbitrary
+callbacks are outside this optimization. Keep using the escaping appropriate
+for the output context. Weave reproduces the calls written in the script.
+
+The scanner tracks byte spans in the CSV input. Inside quoted cells it collapses
+doubled quotes before applying HTML substitutions. The writer copies clean runs,
+emits decimal results and inserts separators only between accepted rows. It
+keeps the result private until the scan completes. A declined scan resumes the
+original Python body. The fast path skips row dictionaries, per-row strings,
+the joined sequence and, for bytes, a full intermediate Unicode document.
+Wide products may still allocate Python integers and a decimal string.
+
+### Warm rendering measurements
+
+[Script](integration/bench_html.py) · [Measurements](integration/html.csv) ·
+[Differential tests](integration/check_html.py)
+
+On a shared Linux x86-64 GIL build, each call reads 1,024 rows and emits 512
+HTML rows as UTF-8. The times are medians of eight process medians per mode.
+Each process measures seven batches of 30 warm calls on the same input.
+Startup, first binding and fixture preparation are excluded. The two runs
+of the sequence below varied appreciably. These are workload-specific ratios.
+
+| Name field | Off, µs | On, µs | Speedup | Peak traced bytes off / on |
+|---|---:|---:|---:|---:|
+| Plain ASCII | 1,952.31 | 103.62 | 18.84× | 166,775 / 24,954 |
+| ASCII with HTML and CSV quotes | 1,967.42 | 144.30 | 13.63× | 203,639 / 37,025 |
+| Mixed Unicode | 2,043.17 | 124.11 | 16.46× | 345,431 / 37,281 |
+
+Tracemalloc ran separately for a single call with its result retained. A warm
+non-ASCII input can already own a UTF-8 cache. Processes 9–16 also measured a
+fresh input. The mixed Unicode peak was then 345,431 bytes off and 106,854
+bytes on. ASCII peaks were unchanged. These figures exclude prior allocations
+and do not measure process RSS.
+
+```sh
+./python -I Tools/experiments/weave_core/integration/check_html.py
+bench=Tools/experiments/weave_core/integration/bench_html.py
+./python -I -X weave=explain "$bench"
+for run in 1 2; do
+    for mode in off on on off off on on off; do
+        taskset -c 2 ./python -I -X weave="$mode" "$bench"
+    done
+done
+```
 
 ## Integration measurements
 

@@ -1,3 +1,10 @@
+/* ASCII substitutions shared by Unicode assembly and UTF-8 CSV spans. */
+static const char *entities[128] = {
+    ['&'] = "&amp;", ['<'] = "&lt;", ['>'] = "&gt;",
+    ['"'] = "&quot;", [39] = "&#x27;"
+};
+
+#ifndef WEAVE_ENTITIES_ONLY
 /* Synchronous private assembly. An immutable snapshot owns all source strings.
    Only finished Unicode or bytes objects escape to the caller. */
 #include <Python.h>
@@ -15,11 +22,6 @@ typedef struct {
     Py_UCS4 maximum;
     int surrogate;
 } Size;
-
-static const char *entities[128] = {
-    ['&'] = "&amp;", ['<'] = "&lt;", ['>'] = "&gt;",
-    ['"'] = "&quot;", [39] = "&#x27;"
-};
 
 static int
 reserve(Size *size, Py_ssize_t n)
@@ -291,3 +293,4 @@ fixed_write(PyObject *snapshot, unsigned char *dst)
         dst += 4*n;
     }
 }
+#endif  /* WEAVE_ENTITIES_ONLY */

@@ -22,7 +22,8 @@ csv_output(PyObject *self, PyObject *args)
 {
     PyObject *text, *owner, *headers, *spec;
     Py_ssize_t limit;
-    if (!PyArg_ParseTuple(args, "OUOnO", &owner, &text, &headers, &limit, &spec))
+    int render = 0;
+    if (!PyArg_ParseTuple(args, "OUOnO|i", &owner, &text, &headers, &limit, &spec, &render))
         return NULL;
     Program *p = PyCapsule_GetPointer(owner, PROGRAM);
     if (!p) return NULL;
@@ -57,7 +58,11 @@ csv_output(PyObject *self, PyObject *args)
         PyErr_Clear();
         Py_RETURN_NOTIMPLEMENTED;
     }
-    Output out = {0};
+    if (render < 0 || render > 2) {
+        PyErr_SetString(PyExc_ValueError, "unknown CSV rendering mode");
+        return NULL;
+    }
+    Output out = {.render = render};
     if (open_output(&out, spec, p, text) < 0) return NULL;
     out.csv = s;
     Py_ssize_t textcol[DEMAND_SLOTS], lens[DEMAND_SLOTS];
@@ -185,9 +190,9 @@ csv_output(PyObject *self, PyObject *args)
     }
     return finish_output(&out);
 replay:
-    json_writer_discard(&out.writer);
+    discard_output(&out);
     Py_RETURN_NOTIMPLEMENTED;
 error:
-    json_writer_discard(&out.writer);
+    discard_output(&out);
     return NULL;
 }

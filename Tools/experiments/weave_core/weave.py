@@ -231,7 +231,7 @@ def explain(binding):
     return '\n'.join(lines)
 
 
-def inferred(source, destination, expressions, where, comparisons, attributes):
+def inferred(source, destination, expressions, where, comparisons, attributes, render=None):
     """Build a native-only reader. The caller retains the original Python body."""
     from .readers import decoder_for
     from dataclasses import replace
@@ -245,6 +245,30 @@ def inferred(source, destination, expressions, where, comparisons, attributes):
         program = _unified.compile(plan.edges, plan.code, -1, True, plan.roots,
                                    plan.graph, tests)
         plan = replace(plan, program=program)
+    if render:
+        framing, parts = render
+        literals = list(framing)
+        keys = []
+        code = bytearray()
+        # Match the private output instructions in backend/output.h.
+        ops = {'literal': 1, 'decimal': 2, 'escape': 6, 'noquote': 7}
+        for op, operand in parts:
+            if op != 'decimal':
+                pool = literals if op == 'literal' else keys
+                if operand not in pool:
+                    pool.append(operand)
+                operand = pool.index(operand)
+            code.extend((ops[op], operand))
+        spec = tuple(literals), tuple(keys), bytes(code)
+        headers = tuple(path[0] for path in plan.paths)
+        mode = 2 if destination == 'html-utf8' else 1
+
+        def render_csv(doc):
+            if _EXCEL is None or csv.get_dialect('excel') is not _EXCEL:
+                return NotImplemented
+            return _unified._csv_output(plan.program, doc, headers,
+                                        csv.field_size_limit(), spec, mode)
+        return render_csv
     spec = None
     if destination != 'sum':
         code = bytes(b for _, slot in projection.columns for b in (INTEGER_RESULT, slot))

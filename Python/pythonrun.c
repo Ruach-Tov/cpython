@@ -1664,6 +1664,32 @@ weave_record_candidate(stmt_ty fn)
     expr_ty item;
     if (n <= 2) {
         expr_ty call = asdl_seq_GET(body, n-1)->v.Return.value;
+        // A CSV renderer joins formatted rows, optionally inside literal
+        // wrappers and a final UTF-8 encode. Python validates the full tree.
+        expr_ty joined = call;
+        if (joined && joined->kind == Call_kind &&
+            joined->v.Call.func->kind == Attribute_kind &&
+            PyUnicode_CompareWithASCIIString(
+                joined->v.Call.func->v.Attribute.attr, "encode") == 0) {
+            joined = joined->v.Call.func->v.Attribute.value;
+        }
+        for (int i = 0; i < 2 && joined && joined->kind == BinOp_kind &&
+             joined->v.BinOp.op == Add; i++) {
+            joined = joined->v.BinOp.left->kind == Constant_kind ?
+                     joined->v.BinOp.right : joined->v.BinOp.left;
+        }
+        if (joined && joined->kind == Call_kind &&
+            joined->v.Call.func->kind == Attribute_kind &&
+            joined->v.Call.func->v.Attribute.value->kind == Constant_kind &&
+            PyUnicode_CompareWithASCIIString(
+                joined->v.Call.func->v.Attribute.attr, "join") == 0 &&
+            asdl_seq_LEN(joined->v.Call.args) == 1) {
+            expr_ty rows = asdl_seq_GET(joined->v.Call.args, 0);
+            return (rows->kind == GeneratorExp_kind &&
+                    rows->v.GeneratorExp.elt->kind == JoinedStr_kind) ||
+                   (rows->kind == ListComp_kind &&
+                    rows->v.ListComp.elt->kind == JoinedStr_kind);
+        }
         if (call && call->kind == ListComp_kind) {
             if (asdl_seq_LEN(call->v.ListComp.generators) != 1) {
                 return 0;

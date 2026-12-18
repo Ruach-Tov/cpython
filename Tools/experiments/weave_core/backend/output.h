@@ -1,6 +1,9 @@
 /* The immutable tuple owns all constants for the duration of one call.
    Every instruction is one opcode byte and one unsigned operand byte. */
-enum { LITERAL = 1, DECIMAL, CSV_TEXT, JSON_TEXT, CSV_SINGLE };
+#define WEAVE_ENTITIES_ONLY
+#include "../../unicode_fusion/runs.h"
+#undef WEAVE_ENTITIES_ONLY
+enum { LITERAL = 1, DECIMAL, CSV_TEXT, JSON_TEXT, CSV_SINGLE, HTML_TEXT, HTML_NO_QUOTES };
 typedef struct {
     Py_ssize_t start, size;
     int doubled;
@@ -8,6 +11,8 @@ typedef struct {
 
 typedef struct Output {
     JSONWriter writer;
+    int render;  /* CSV only: 1 for HTML str, 2 for HTML bytes */
+    PyBytesWriter *bytes;
     PyObject *source, *strings, *keys;
     const unsigned char *code;
     Py_ssize_t size;
@@ -16,10 +21,57 @@ typedef struct Output {
     Span spans[DEMAND_SLOTS];
 } Output;
 
+static void
+discard_output(Output *o)
+{
+    if (o->bytes) PyBytesWriter_Discard(o->bytes);
+    else json_writer_discard(&o->writer);
+}
+
+static int
+output_utf8(Output *o, const char *data, Py_ssize_t length)
+{
+    if (o->bytes) return PyBytesWriter_WriteBytes(o->bytes, data, length);
+    return PyUnicodeWriter_WriteUTF8(o->writer.tail, data, length);
+}
+
+static int
+output_string(Output *o, PyObject *text)
+{
+    if (!o->bytes) return PyUnicodeWriter_WriteStr(o->writer.tail, text);
+    Py_ssize_t length;
+    const char *data = PyUnicode_AsUTF8AndSize(text, &length);
+    return data ? output_utf8(o, data, length) : -1;
+}
+
+/* An ASCII delimiter cannot occur inside a UTF-8 continuation. The CSV
+   scanner validates quote pairs. Consume each pair as one logical quote
+   before escaping, and never rescan a replacement's ampersand. */
+static int
+html_span(Output *o, Span span, int quotes)
+{
+    const char *s = o->csv + span.start;
+    Py_ssize_t start = 0;
+    for (Py_ssize_t i = 0; i < span.size; i++) {
+        unsigned char ch = (unsigned char)s[i];
+        if (ch >= 128 || !entities[ch]) continue;
+        const char *replacement = entities[ch];
+        if (!quotes && (ch == '"' || ch == 39)) {
+            if (!span.doubled || ch != '"') continue;
+            replacement = "\"";
+        }
+        if (i > start && output_utf8(o, s + start, i - start) < 0) return -1;
+        if (output_utf8(o, replacement, strlen(replacement)) < 0) return -1;
+        if (span.doubled && ch == '"') i++;
+        start = i + 1;
+    }
+    return start == span.size ? 0 : output_utf8(o, s + start, span.size - start);
+}
+
 static int
 literal(Output *o, int i)
 {
-    return PyUnicodeWriter_WriteStr(o->writer.tail, PyTuple_GET_ITEM(o->strings, i));
+    return output_string(o, PyTuple_GET_ITEM(o->strings, i));
 }
 
 static int
@@ -45,15 +97,22 @@ open_output(Output *o, PyObject *spec, Program *p, PyObject *source)
         int op = o->code[i], arg = o->code[i+1];
         if (op == LITERAL ? arg >= PyTuple_GET_SIZE(o->strings) :
             op == DECIMAL ? arg >= p->outputs :
+            o->render ? ((op != HTML_TEXT && op != HTML_NO_QUOTES) || arg >= o->count) :
             op >= CSV_TEXT && op <= CSV_SINGLE ? arg >= o->count : 1)
             goto invalid;
     }
     o->source = source;
-    o->writer.ascii_only = 1;
-    o->writer.tail = PyUnicodeWriter_Create(0);
-    if (!o->writer.tail) return -1;
+    if (o->render == 2) {
+        o->bytes = PyBytesWriter_Create(0);
+        if (!o->bytes) return -1;
+    }
+    else {
+        o->writer.ascii_only = 1;
+        o->writer.tail = PyUnicodeWriter_Create(0);
+        if (!o->writer.tail) return -1;
+    }
     if (literal(o, 0) < 0) {
-        json_writer_discard(&o->writer);
+        discard_output(o);
         return -1;
     }
     return 0;
@@ -66,9 +125,10 @@ static PyObject *
 finish_output(Output *o)
 {
     if (literal(o, 2) < 0) {
-        json_writer_discard(&o->writer);
+        discard_output(o);
         return NULL;
     }
+    if (o->bytes) return PyBytesWriter_Finish(o->bytes);
     return json_writer_finish(&o->writer);
 }
 
@@ -107,6 +167,7 @@ csv_cell(PyUnicodeWriter *w, PyObject *s, int single)
 static int
 emit_text(Output *o, Span span, int op)
 {
+    if (o->render) return html_span(o, span, op == HTML_TEXT);
     PyUnicodeWriter *w = o->writer.tail;
     Py_ssize_t n = span.size;
     PyObject *s;
@@ -173,7 +234,14 @@ emit_row(Output *o, Row *row)
         else if (op == DECIMAL) {
             if (!(row->enabled & BIT(arg))) return 0;
             if (row->wide[arg]) {
-                if (write_exact(o->writer.tail, row->wide[arg]) < 0) return -1;
+                if (o->bytes) {
+                    PyObject *text = PyObject_Str(row->wide[arg]);
+                    if (!text) return -1;
+                    int rc = output_string(o, text);
+                    Py_DECREF(text);
+                    if (rc < 0) return -1;
+                }
+                else if (write_exact(o->writer.tail, row->wide[arg]) < 0) return -1;
                 continue;
             }
             int64_t value = row->totals[arg];
@@ -184,7 +252,7 @@ emit_row(Output *o, Row *row)
                 m /= 10;
             } while (m);
             if (value < 0) *--p = '-';
-            if (PyUnicodeWriter_WriteASCII(o->writer.tail, p, end-p) < 0) return -1;
+            if (output_utf8(o, p, end-p) < 0) return -1;
         }
         else {
             if (o->spans[arg].start < 0) return 0;

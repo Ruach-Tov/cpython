@@ -93,6 +93,71 @@ class Fields:
         return key
 
 
+def joined_rows(node):
+    """Peel optional strict UTF-8 encoding and literal wrappers off a join."""
+    destination = 'html'
+    match node:
+        case ast.Call(ast.Attribute(inner, 'encode'), args, []):
+            if args and not (len(args) == 1 and isinstance(args[0], ast.Constant)
+                             and args[0].value in ('utf-8', 'utf8', 'UTF-8')):
+                raise Unsupported
+            node, destination = inner, 'html-utf8'
+    prefix = suffix = ''
+    for _ in range(2):
+        match node:
+            case ast.BinOp(ast.Constant(str(value)), ast.Add(), inner):
+                prefix += value
+                node = inner
+            case ast.BinOp(inner, ast.Add(), ast.Constant(str(value))):
+                suffix = value + suffix
+                node = inner
+            case _:
+                break
+    match node:
+        case ast.Call(ast.Attribute(ast.Constant(str(separator)), 'join'),
+                      [ast.GeneratorExp(item, generators) | ast.ListComp(item, generators)], []):
+            if isinstance(item, ast.JoinedStr):
+                return destination, (prefix, separator, suffix), item, generators
+    raise Unsupported
+
+
+def template(item, fields):
+    """Retain the order of escapes and arithmetic without evaluating user code."""
+    parts = []
+    expressions = []
+    escaped = False
+    for part in item.values:
+        match part:
+            case ast.Constant(str(value)):
+                parts.append(('literal', value))
+            case ast.FormattedValue(value, -1, None):
+                match value:
+                    case ast.Call(ast.Attribute(ast.Name('html'), 'escape'),
+                                  [ast.Subscript(ast.Name(row), ast.Constant(str(key))), *args],
+                                  options) if row == fields.row:
+                        match args, options:
+                            case [], []:
+                                quote = True
+                            case [ast.Constant(bool(flag))], []:
+                                quote = flag
+                            case [], [ast.keyword('quote', ast.Constant(bool(flag)))]:
+                                quote = flag
+                            case _:
+                                raise Unsupported
+                        parts.append(('escape' if quote else 'noquote', key))
+                        escaped = True
+                    case _:
+                        expr = fields.expression(value)
+                        if expr not in expressions:
+                            expressions.append(expr)
+                        parts.append(('decimal', expressions.index(expr)))
+            case _:
+                raise Unsupported
+    if not escaped or len(expressions) > 16 or len(parts) > 240:
+        raise Unsupported
+    return tuple(expressions or ['0']), tuple(parts)
+
+
 def reduction(fn):
     args = fn.args
     if (len(args.args) != 1 or args.posonlyargs or args.kwonlyargs or
@@ -109,6 +174,7 @@ def reduction(fn):
                 body = body[1:]
             case _:
                 return
+    render = None
     dest = 'sum'
     uses_sum = False
     names = [param]
@@ -120,6 +186,16 @@ def reduction(fn):
         case [ast.Return(ast.ListComp(item, [ast.comprehension(
                 ast.Name(row), iterable, tests, 0)]))]:
             dest = 'tuple-list' if isinstance(item, ast.Tuple) else 'list'
+        case [ast.Return(value)]:
+            try:
+                dest, render, item, generators = joined_rows(value)
+            except Unsupported:
+                return
+            match generators:
+                case [ast.comprehension(ast.Name(row), iterable, tests, 0)]:
+                    names.append('html')
+                case _:
+                    return
         case [ast.Assign([ast.Name(acc)], ast.Constant(zero)),
               ast.For(ast.Name(row), iterable, [update], []),
               ast.Return(ast.Name(result))]:
@@ -174,7 +250,13 @@ def reduction(fn):
     if not 1 <= len(items) <= 16 or len(tests) > 8:
         return
     try:
-        expressions = tuple(fields.expression(expr) for expr in items)
+        if render:
+            if kind != 'csv':
+                return
+            expressions, parts = template(item, fields)
+            render = render, parts
+        else:
+            expressions = tuple(fields.expression(expr) for expr in items)
         where = ' and '.join(fields.condition(test) for test in tests) or None
     except Unsupported:
         return
@@ -185,7 +267,7 @@ def reduction(fn):
         if len(set(direct)) != len(direct):
             return
     comparisons = {k: v for k, v in fields.tests.items() if v is not None}
-    return (kind, dest, expressions, where, comparisons, fields.attributes), uses_sum, module, newline
+    return (kind, dest, expressions, where, comparisons, fields.attributes, render), uses_sum, module, newline
 
 
 def decoder_guard():
@@ -258,9 +340,13 @@ def recognize(fn, location):
     if spec is None:
         return
     plan, uses_sum, module, newline = spec
-    kind, dest, expressions, where, comparisons, _ = plan
+    kind, dest, expressions, where, comparisons, _, render = plan
     try:
         check = input_guard(kind, module, newline)
+        if render:
+            import html
+            escape = html.escape
+            code, defaults = escape.__code__, escape.__defaults__
     except (ImportError, AttributeError):
         return
     native = None
@@ -280,6 +366,9 @@ def recognize(fn, location):
             return decline('changed sum')
         if kind in ('csv', 'xml') and ns.get('int', builtins.get('int')) is not _INT:
             return decline('changed int')
+        if render and (ns.get('html') is not html or vars(html).get('escape') is not escape
+                       or escape.__code__ is not code or escape.__defaults__ is not defaults):
+            return decline('changed html.escape')
         if not check(ns, data):
             return decline(f'{kind} input or decoder guard')
         if native is None:
@@ -303,6 +392,12 @@ def recognize(fn, location):
                 ops = ('<', '<=', '==', '!=', '>', '>=')
                 detail = ' '.join(f'{key}{ops[op]}{rhs}' for key, (op, rhs) in comparisons.items())
                 condition = f' | filtered by {where}' + (f' ({detail})' if detail else '')
-            report(location, f'Core {kind} -> {dest} | inferred {", ".join(expressions)}{condition}')
+            operations = list(expressions)
+            if render:
+                if operations == ['0']:
+                    operations.clear()
+                operations.extend(f'html.escape({key})' for op, key in render[1]
+                                  if op in ('escape', 'noquote'))
+            report(location, f'Core {kind} -> {dest} | inferred {", ".join(operations)}{condition}')
         return value
     return run

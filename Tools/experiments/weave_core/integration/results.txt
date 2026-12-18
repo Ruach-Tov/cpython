@@ -1,0 +1,54 @@
+original none off 16
+original none on 16
+original none explain 16
+original json off 9 csv/array csv/csv csv/json json/array json/csv json/json json/sum
+original json on 9 csv/array csv/csv csv/json json/array json/csv json/json json/sum
+original json explain 9 csv/array csv/csv csv/json json/array json/csv json/json json/sum
+original xml off 12 xml/array xml/csv xml/json xml/sum
+original xml on 12 xml/array xml/csv xml/json xml/sum
+original xml explain 12 xml/array xml/csv xml/json xml/sum
+original json+xml off 5 csv/array csv/csv csv/json json/array json/csv json/json json/sum xml/array xml/csv xml/json xml/sum
+original json+xml on 5 csv/array csv/csv csv/json json/array json/csv json/json json/sum xml/array xml/csv xml/json xml/sum
+original json+xml explain 5 csv/array csv/csv csv/json json/array json/csv json/json json/sum xml/array xml/csv xml/json xml/sum
+private none off 16
+private none on 16
+private none explain 16
+private json off 16
+private json on 16
+private json explain 16
+private xml off 16
+private xml on 16
+private xml explain 16
+private json+xml off 16
+private json+xml on 16
+private json+xml explain 16
+3328 native comparisons
+overflow, errors, ownership and guard checks passed
+3968 native continuation comparisons passed, audit enabled: False
+1712 native prover comparisons plus abstract facts, guards and replay passed
+48 native batches, range, grammar, replay and spelling passed. Audit: False
+3000 JSON token checks passed
+50400 native/reference comparisons passed
+10008 native-only strtof comparisons passed
+add {'native': 1462, 'operator': 297, 'operand': 96, 'excluded': 219}
+subtract {'native': 544, 'excluded': 104, 'operand': 33}
+multiply {'native': 197, 'operator': 27, 'excluded': 223, 'operand': 74}
+divide {'native': 332, 'operator': 42, 'excluded': 218, 'operand': 39}
+10006 strtof comparisons plus policies, spelling, signed zero, errors, CLI and double rounding passed
+check_recurrence
+savings (401, 220000, 400)
+decay (2, 0, 3)
+filter (7, -425, 8)
+reflection (-1, 7, 1)
+cancellation (0, 0, 1)
+13919 steps plus 360-row printer and guard checks passed
+check_final
+....
+----------------------------------------------------------------------
+Ran 4 tests in 1.523s
+
+OK
+check_tiers
+24576 sink comparisons plus tier, fallback and signed-zero checks passed
+check_persistence
+Persistence checks passed

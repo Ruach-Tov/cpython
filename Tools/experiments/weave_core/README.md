@@ -1,5 +1,8 @@
 # Weave Core
 
+[Integration audit](integration/README.md) covers build dependencies, import
+order, module isolation and the tests required before unifying the experiments.
+
 [Loop ensemble](LOOPS.md) freezes nine recurrence kernels and a sorting control before the first structural audit.
 
 [Affine recurrences](RECURRENCE.md) carry rounded fixed-point state through a native loop and emit formatted rows.

@@ -1,5 +1,8 @@
 # Weave Core
 
+[Unified build](UNIFIED.md) runs the script recognizer, record plans and numeric
+plans in one interpreter. Start here for a new in-tree build.
+
 [Integration audit](integration/README.md) covers build dependencies, import
 order, module isolation and the tests required before unifying the experiments.
 

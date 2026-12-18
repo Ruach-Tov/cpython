@@ -6,11 +6,25 @@ import io
 import json
 from xml.etree import ElementTree as ET
 
-import _unified
-from arrays import Matrix, INTEGER_RESULT
-from transduce import project
-from prover import optimize
-from unified import _EXCEL
+if __package__ == "_weave_core":
+    from . import _unified, _xml
+    from .arrays import Matrix, INTEGER_RESULT
+    from .transduce import project
+    from .prover import optimize
+    from .unified import _EXCEL
+else:
+    import _unified
+    from arrays import Matrix, INTEGER_RESULT
+    from transduce import project
+    from prover import optimize
+    from unified import _EXCEL
+
+_report = None
+if __package__ == "_weave_core":
+    import sys
+    if sys._xoptions.get("weave") == "explain":
+        from _weave.explain import report as _report
+
 
 SOURCES = ('dict', 'json', 'csv', 'xml')
 DESTINATIONS = ('sum', 'json', 'csv', 'array')
@@ -56,6 +70,9 @@ class Binding:
 
     def __call__(self, data):
         result = self.native(data)
+        if _report is not None:
+            decision = "declined | replay in Python" if result is NotImplemented else "accepted"
+            _report(f"Core {self.source} -> {self.destination}", decision)
         return self.replay(data) if result is NotImplemented else result
 
     def replay(self, data):
@@ -131,7 +148,10 @@ class Core:
             else:
                 def reader(doc):
                     target = _unified.target(plan.program, 'row', 0, spec)
-                    parser = ET.XMLParser(target=target)
+                    if __package__ == "_weave_core":
+                        parser = _xml.XMLParser(target=target)
+                    else:
+                        parser = ET.XMLParser(target=target)
                     parser._select_text(_unified.TEXT, True)
                     parser._select_events(_unified.EVENTS)
                     return ET.fromstring(doc, parser=parser)
@@ -145,18 +165,26 @@ def compile(expression, *, label='total'):
     return Core(optimize(projection))
 
 
+def _numeric_module():
+    if __package__ == "_weave_core":
+        from . import numeric_plan
+    else:
+        import numeric_plan
+    return numeric_plan
+
+
 def compile_numeric(expression, *, destination='str', policy=None):
     """Compile a closed numeric expression under an explicit rounding policy."""
-    from numeric_plan import compile_numeric as build
-    return build(expression, destination=destination, policy=policy)
+    return _numeric_module().compile_numeric(
+        expression, destination=destination, policy=policy)
 
 
 def explain(binding):
     """Disassemble actual compiled words without reading user data."""
     if not isinstance(binding, (Core, Binding)):
-        from numeric_plan import Numeric
-        if isinstance(binding, Numeric):
+        if isinstance(binding, _numeric_module().Numeric):
             return binding.explain()
+        raise TypeError("expected a Weave plan or binding")
     p = binding.projection.plan
     proof = binding.proof
     fields = [key for key, in p.paths]

@@ -1,6 +1,9 @@
 """Restricted numeric Weave programs. No Python source evaluation or global hooks."""
 from array import array
-from field_demand import KEEP_TEXT, READ_VALUE, Demand
+if __package__ == "_weave_core":
+    from .field_demand import KEEP_TEXT, READ_VALUE, Demand
+else:
+    from field_demand import KEEP_TEXT, READ_VALUE, Demand
 import ast
 import csv
 from dataclasses import dataclass
@@ -14,9 +17,13 @@ import re
 import sys
 
 try:
-    import _weave_decimal
+    if __package__:
+        from importlib import import_module
+        _weave_decimal = import_module("._weave_decimal", __package__)
+    else:
+        import _weave_decimal
 except ModuleNotFoundError as exc:
-    if exc.name != '_weave_decimal':
+    if exc.name != (__package__ + "." if __package__ else "") + "_weave_decimal":
         raise
     _weave_decimal = None
 

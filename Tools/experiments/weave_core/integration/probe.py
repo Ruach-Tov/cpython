@@ -12,8 +12,23 @@ def check(directory, core, order, variant):
     if "xml" in order:
         from xml.etree import ElementTree
     before = {key: sys.modules.get(key) for key in ("_json", "_elementtree")}
-    sys.path[:0] = [directory, core]
-    import weave
+    if variant == "unified":
+        from _weave import core as weave
+        assert "_weave_core" not in sys.modules
+        if directory:
+            sys.path.insert(0, directory)
+        if order == "none":
+            # Numeric-only callers should not have to load an XML parser.
+            p = weave.compile_numeric("float(x)", policy="preserve")
+            assert p({"x": "1.2300"}) == "1.2300"
+            assert weave.explain(p) == p.explain()
+            assert "_weave_core.weave" not in sys.modules
+            assert "_weave_core._xml" not in sys.modules
+        plan = weave.compile("q*p")
+        from _weave_core import _xml
+    else:
+        sys.path[:0] = [directory, core]
+        import weave
     import json
     import _json
     import _elementtree
@@ -22,10 +37,18 @@ def check(directory, core, order, variant):
     for key, module in before.items():
         if module is not None:
             assert sys.modules[key] is module
-    if variant == "private":
+    if variant in ("private", "unified"):
         assert not hasattr(_json, "_csv_matrix")
-        for name in ("_json", "_elementtree"):
-            assert sys.modules[name] is not sys.modules["_weave_trial." + name]
+        if variant == "private":
+            for name in ("_json", "_elementtree"):
+                assert sys.modules[name] is not sys.modules["_weave_trial." + name]
+        else:
+            assert _xml.ParseError is ET.ParseError
+            assert _xml.XMLParser is not ET.XMLParser
+            assert "LOAD q" in weave.explain(plan)
+            total = plan.bind("dict", "sum")
+            assert total([{"q": 2, "p": 3}]) == 6
+            assert total([{"q": 2**70, "p": 3}]) == 3 * 2**70
         assert not hasattr(_elementtree.XMLParser, "_select_events")
     assert json.loads(json.dumps({"x": 17})) == {"x": 17}
     assert ET.fromstring("<r>17</r>").text == "17"
@@ -53,7 +76,7 @@ def check(directory, core, order, variant):
                 assert actual.format == "d" and actual.c_contiguous
                 actual = actual.tolist()
             assert actual == answer, (source, dest, actual)
-    if variant == "private":
+    if variant in ("private", "unified"):
         # A valid row followed by a broken document must not publish output.
         malformed = "<r><row><p>7</p><q>4</q></row>"
         try:
@@ -77,6 +100,11 @@ def check(directory, core, order, variant):
     assert distance([1.0] * 256) == 0.0
     if sys._xoptions.get("weave") == "on":
         assert "_weave.explain" in sys.modules
+    if variant == "unified":
+        assert not failures, failures
+        for name in ("weave", "unified", "prover", "numeric_plan", "transduce",
+                     "_unified", "arrays", "field_demand", "_weave_decimal"):
+            assert name not in sys.modules, name
     print(json.dumps(failures, sort_keys=True))
 
 

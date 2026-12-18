@@ -116,18 +116,6 @@
      if (sink == BINARY32) return binary32(result);
 --- numeric_plan.py
 +++ numeric_plan.py
-@@ -14,7 +14,10 @@
- import sys
- 
- try:
--    import _weave_decimal
-+    if __package__:
-+        from . import _weave_decimal
-+    else:
-+        import _weave_decimal
- except ModuleNotFoundError as exc:
-     if exc.name != '_weave_decimal':
-         raise
 @@ -22,7 +25,7 @@
  
  # Match native_decimal.c. Each word is one opcode and one operand byte.

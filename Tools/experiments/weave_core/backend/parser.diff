@@ -1,0 +1,462 @@
+--- Modules/_elementtree.c
++++ parser.c
+@@ -26,6 +26,8 @@
+ #include <stddef.h>               // offsetof()
+ #include "expat.h"
+ #include "pyexpat.h"
++#include "text_sink.h"
++#include "event_sink.h"
+ 
+ /* -------------------------------------------------------------------- */
+ /* configuration */
+@@ -2455,7 +2457,7 @@
+ static PyType_Spec elementiter_spec = {
+     /* Using the module's name since the pure-Python implementation does not
+        have such a type. */
+-    .name = "_elementtree._element_iterator",
++    .name = "_weave_core._xml._element_iterator",
+     .basicsize = sizeof(ElementIterObject),
+     .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
+               Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION),
+@@ -3172,6 +3174,18 @@
+     PyObject *handle_start;
+     PyObject *handle_data;
+     PyObject *handle_end;
++    int omit_end_names;
++    int direct_text;
++    const TextSink *text_sink;
++    const EventSink *event_sink;
++#ifdef WEAVE_EVENT_COUNTS
++    Py_ssize_t native_starts, native_ends, dicts, calls;
++#endif
++    PyObject *start_names;  /* NULL means resolve every opening name */
++#ifdef WEAVE_NAME_COUNTS
++    Py_ssize_t lookups, hits, matched, ignored;
++#endif
++    PyObject *attribute_names;  /* NULL means all, () means none */
+ 
+     PyObject *handle_comment;
+     PyObject *handle_pi;
+@@ -3384,6 +3398,27 @@
+     return 0;
+ }
+ 
++/* Expat has already checked the entire tag and expanded namespaces.
++   Its URI}local corresponds to ElementTree's {URI}local. Compare lengths
++   as well as bytes so embedded NULs in selectors cannot give false hits. */
++static inline PyObject *
++selected_name(PyObject *names, const char *raw)
++{
++    Py_ssize_t n = (Py_ssize_t)strlen(raw);
++    int expanded = memchr(raw, '}', n) != NULL;
++    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i++) {
++        PyObject *name = PyTuple_GET_ITEM(names, i);
++        Py_ssize_t size;
++        const char *utf8 = PyUnicode_AsUTF8AndSize(name, &size);
++        if (!utf8)
++            return NULL;
++        if (size == n + expanded && (!expanded || utf8[0] == '{') &&
++            memcmp(utf8 + expanded, raw, n) == 0)
++            return Py_NewRef(name);
++    }
++    return NULL;
++}
++
+ static void
+ expat_start_handler(void *op, const XML_Char *tag_in,
+                     const XML_Char **attrib_in)
+@@ -3397,20 +3432,62 @@
+     if (PyErr_Occurred())
+         return;
+ 
++    if (self->event_sink) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->native_starts++;
++#endif
++        self->event_sink->start(self->target, tag_in, attrib_in);
++        (void)xmlparser_append_event(self, self->start_event_obj, Py_None);
++        return;
++    }
++
+     /* tag name */
+-    tag = makeuniversal(self, tag_in);
++    if (self->start_names) {
++        tag = selected_name(self->start_names, tag_in);
++#ifdef WEAVE_NAME_COUNTS
++        if (tag) self->matched++;
++        else self->ignored++;
++#endif
++        /* Keep the event even on misses. Depth and mixed content matter. */
++        if (!tag && !PyErr_Occurred())
++            tag = Py_NewRef(Py_None);
++    }
++    else {
++#ifdef WEAVE_NAME_COUNTS
++        Py_ssize_t before = PyDict_GET_SIZE(self->names);
++        self->lookups++;
++#endif
++        tag = makeuniversal(self, tag_in);
++#ifdef WEAVE_NAME_COUNTS
++        if (tag && before == PyDict_GET_SIZE(self->names)) self->hits++;
++#endif
++    }
+     if (!tag)
+         return; /* parser will look for errors */
+ 
+     /* attributes */
+-    if (attrib_in[0]) {
++    if (attrib_in[0] && (!self->attribute_names ||
++                         PyTuple_GET_SIZE(self->attribute_names))) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->dicts++;
++#endif
+         attrib = PyDict_New();
+         if (!attrib) {
+             Py_DECREF(tag);
+             return;
+         }
+         while (attrib_in[0] && attrib_in[1]) {
+-            PyObject *key = makeuniversal(self, attrib_in[0]);
++            PyObject *key;
++            if (self->attribute_names) {
++                key = selected_name(self->attribute_names, attrib_in[0]);
++                if (key == NULL && !PyErr_Occurred()) {
++                    attrib_in += 2;
++                    continue;
++                }
++            }
++            else {
++                key = makeuniversal(self, attrib_in[0]);
++            }
+             if (key == NULL) {
+                 Py_DECREF(attrib);
+                 Py_DECREF(tag);
+@@ -3431,6 +3508,15 @@
+                 Py_DECREF(tag);
+                 return;
+             }
++#ifndef WEAVE_EXHAUSTIVE
++            /* Expat has validated the complete start tag, including duplicate
++               expanded names. Once all requested names are present no later
++               attribute can change the result. Repeated selectors merely
++               prevent this shortcut. */
++            if (self->attribute_names &&
++                PyDict_GET_SIZE(attrib) == PyTuple_GET_SIZE(self->attribute_names))
++                break;
++#endif
+             attrib_in += 2;
+         }
+     } else {
+@@ -3445,12 +3531,18 @@
+     }
+     else if (self->handle_start) {
+         if (attrib == NULL) {
++#ifdef WEAVE_EVENT_COUNTS
++            self->dicts++;
++#endif
+             attrib = PyDict_New();
+             if (!attrib) {
+                 Py_DECREF(tag);
+                 return;
+             }
+         }
++#ifdef WEAVE_EVENT_COUNTS
++        self->calls++;
++#endif
+         res = PyObject_CallFunctionObjArgs(self->handle_start,
+                                            tag, attrib, NULL);
+     } else
+@@ -3474,6 +3566,13 @@
+     PyObject *res;
+ 
+     if (PyErr_Occurred())
++        return;
++
++    /* Expat has already validated the XML and decoded its source encoding.
++       The target knows whether the current element needs this text. */
++    if (self->text_sink && self->target &&
++        Py_IS_TYPE(self->target, self->text_sink->type) &&
++        self->text_sink->consume(self->target, data_in, data_len, self->direct_text))
+         return;
+ 
+     data = PyUnicode_DecodeUTF8(data_in, data_len, "strict");
+@@ -3504,6 +3603,16 @@
+     if (PyErr_Occurred())
+         return;
+ 
++    if (self->event_sink) {
++#ifdef WEAVE_EVENT_COUNTS
++        self->native_ends++;
++#endif
++        if (self->event_sink->end(self->target) < 0)
++            return;
++        (void)xmlparser_append_event(self, self->end_event_obj, Py_None);
++        return;
++    }
++
+     elementtreestate *st = self->state;
+     if (TreeBuilder_CheckExact(st, self->target))
+         /* shortcut */
+@@ -3511,9 +3620,20 @@
+         res = treebuilder_handle_end(
+             (TreeBuilderObject*) self->target, Py_None
+             );
++    else if (self->handle_end && self->omit_end_names) {
++        /* Expat still matches tags. Only the target's unused argument
++           is elided, and event queue delivery below remains unchanged. */
++#ifdef WEAVE_EVENT_COUNTS
++        self->calls++;
++#endif
++        res = PyObject_CallOneArg(self->handle_end, Py_None);
++    }
+     else if (self->handle_end) {
+         tag = makeuniversal(self, tag_in);
+         if (tag) {
++#ifdef WEAVE_EVENT_COUNTS
++            self->calls++;
++#endif
+             res = PyObject_CallOneArg(self->handle_end, tag);
+             Py_DECREF(tag);
+         }
+@@ -3767,6 +3887,8 @@
+     XMLParserObject *self = (XMLParserObject *)type->tp_alloc(type, 0);
+     if (self) {
+         self->parser = NULL;
++        self->start_names = NULL;
++        self->attribute_names = NULL;
+         self->target = self->entity = self->names = NULL;
+         self->handle_start_ns = self->handle_end_ns = NULL;
+         self->handle_start = self->handle_data = self->handle_end = NULL;
+@@ -3817,6 +3939,17 @@
+                                      const char *encoding)
+ /*[clinic end generated code: output=3ae45ec6cdf344e4 input=a77eb075d276d487]*/
+ {
++    Py_CLEAR(self->start_names);
++    Py_CLEAR(self->attribute_names);
++#ifdef WEAVE_NAME_COUNTS
++    self->lookups = self->hits = self->matched = self->ignored = 0;
++#endif
++    self->event_sink = NULL;
++#ifdef WEAVE_EVENT_COUNTS
++    self->native_starts = self->native_ends = self->dicts = self->calls = 0;
++#endif
++    self->text_sink = NULL;
++    self->omit_end_names = 0;
+     self->entity = PyDict_New();
+     if (!self->entity)
+         return -1;
+@@ -3961,6 +4094,8 @@
+     Py_VISIT(self->target);
+     Py_VISIT(self->entity);
+     Py_VISIT(self->names);
++    Py_VISIT(self->start_names);
++    Py_VISIT(self->attribute_names);
+ 
+     return 0;
+ }
+@@ -3997,6 +4132,8 @@
+     Py_CLEAR(self->target);
+     Py_CLEAR(self->entity);
+     Py_CLEAR(self->names);
++    Py_CLEAR(self->start_names);
++    Py_CLEAR(self->attribute_names);
+ 
+     return 0;
+ }
+@@ -4499,7 +4636,7 @@
+ };
+ 
+ static PyType_Spec element_spec = {
+-    .name = "xml.etree.ElementTree.Element",
++    .name = "_weave_core._xml.Element",
+     .basicsize = sizeof(ElementObject),
+     .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
+               Py_TPFLAGS_IMMUTABLETYPE),
+@@ -4529,13 +4666,135 @@
+ };
+ 
+ static PyType_Spec treebuilder_spec = {
+-    .name = "xml.etree.ElementTree.TreeBuilder",
++    .name = "_weave_core._xml.TreeBuilder",
+     .basicsize = sizeof(TreeBuilderObject),
+     .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
+     .slots = treebuilder_slots,
+ };
+ 
++static PyObject *
++xmlparser_omit_end_names(XMLParserObject *self, PyObject *Py_UNUSED(ignored))
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    self->omit_end_names = 1;
++    Py_RETURN_NONE;
++}
++
++static PyObject *
++set_names(XMLParserObject *self, PyObject *names, PyObject **slot)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    if (!PyTuple_CheckExact(names)) {
++        PyErr_SetString(PyExc_TypeError, "expected a tuple of XML names");
++        return NULL;
++    }
++    for (Py_ssize_t i = 0; i < PyTuple_GET_SIZE(names); i++) {
++        PyObject *name = PyTuple_GET_ITEM(names, i);
++        if (!PyUnicode_CheckExact(name)) {
++            PyErr_SetString(PyExc_TypeError, "expected exact str XML names");
++            return NULL;
++        }
++        if (!PyUnicode_AsUTF8(name))
++            return NULL;
++    }
++    Py_XSETREF(*slot, Py_NewRef(names));
++    Py_RETURN_NONE;
++}
++
++static PyObject *
++xmlparser_select_text(XMLParserObject *self, PyObject *const *args, Py_ssize_t nargs)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    if (nargs != 2 || !PyBool_Check(args[1])) {
++        PyErr_SetString(PyExc_TypeError, "expected a text sink capsule and boolean mode");
++        return NULL;
++    }
++    const TextSink *sink = PyCapsule_GetPointer(args[0], TEXT_SINK_NAME);
++    if (!sink)
++        return NULL;
++    if (!self->target || !Py_IS_TYPE(self->target, sink->type)) {
++        PyErr_SetString(PyExc_TypeError, "incompatible XML text target");
++        return NULL;
++    }
++    self->direct_text = args[1] == Py_True;
++    self->text_sink = sink;
++    Py_RETURN_NONE;
++}
++
++static PyObject *
++xmlparser_select_attributes(XMLParserObject *self, PyObject *names)
++{
++    return set_names(self, names, &self->attribute_names);
++}
++
++static PyObject *
++xmlparser_select_start_names(XMLParserObject *self, PyObject *names)
++{
++    if (!self->text_sink || !self->target ||
++        !Py_IS_TYPE(self->target, self->text_sink->type)) {
++        PyErr_SetString(PyExc_TypeError, "expected a registered Weave target");
++        return NULL;
++    }
++    return set_names(self, names, &self->start_names);
++}
++
++#ifdef WEAVE_NAME_COUNTS
++static PyObject *
++xmlparser_name_counts(XMLParserObject *self, PyObject *ignored)
++{
++    return Py_BuildValue("(nnnn)", self->lookups, self->hits,
++                         self->matched, self->ignored);
++}
++#endif
++
++static PyObject *
++xmlparser_select_events(XMLParserObject *self, PyObject *api)
++{
++    if (!_check_xmlparser(self))
++        return NULL;
++    const EventSink *sink = PyCapsule_GetPointer(api, EVENT_SINK_NAME);
++    if (!sink)
++        return NULL;
++    if (!self->target || !Py_IS_TYPE(self->target, sink->type) ||
++        !self->text_sink || !self->direct_text) {
++        PyErr_SetString(PyExc_TypeError, "expected a direct Weave text target");
++        return NULL;
++    }
++    if (sink->prepare(self->target) < 0)
++        return NULL;
++    self->event_sink = sink;
++    Py_RETURN_NONE;
++}
++
++#ifdef WEAVE_EVENT_COUNTS
++static PyObject *
++xmlparser_event_counts(XMLParserObject *self, PyObject *ignored)
++{
++    return Py_BuildValue("(nnnn)", self->native_starts, self->native_ends,
++                         self->dicts, self->calls);
++}
++#endif
++
+ static PyMethodDef xmlparser_methods[] = {
++#ifdef WEAVE_EVENT_COUNTS
++    {"_event_counts", (PyCFunction)xmlparser_event_counts, METH_NOARGS, NULL},
++#endif
++    {"_select_events", (PyCFunction)xmlparser_select_events, METH_O,
++     "Deliver structure and raw attributes directly to a Weave target."},
++#ifdef WEAVE_NAME_COUNTS
++    {"_name_counts", (PyCFunction)xmlparser_name_counts, METH_NOARGS, NULL},
++#endif
++    {"_select_start_names", (PyCFunction)xmlparser_select_start_names, METH_O,
++     "Reuse requested names and pass None for other opening names."},
++    {"_select_text", _PyCFunction_CAST(xmlparser_select_text), METH_FASTCALL,
++     "Skip unwanted text and optionally deliver selected UTF-8 spans."},
++    {"_select_attributes", (PyCFunction)xmlparser_select_attributes, METH_O,
++     "Only realize the listed attributes on this parser's start events."},
++    {"_omit_end_names", (PyCFunction)xmlparser_omit_end_names, METH_NOARGS,
++     "Pass None to this target's end method instead of resolving the tag."},
+     _ELEMENTTREE_XMLPARSER_FEED_METHODDEF
+     _ELEMENTTREE_XMLPARSER_CLOSE_METHODDEF
+     _ELEMENTTREE_XMLPARSER_FLUSH_METHODDEF
+@@ -4559,7 +4818,7 @@
+ };
+ 
+ static PyType_Spec xmlparser_spec = {
+-    .name = "xml.etree.ElementTree.XMLParser",
++    .name = "_weave_core._xml.XMLParser",
+     .basicsize = sizeof(XMLParserObject),
+     .flags = (Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
+               Py_TPFLAGS_IMMUTABLETYPE),
+@@ -4658,9 +4917,12 @@
+     if (st->str_doctype == NULL) {
+         goto error;
+     }
+-    st->parseerror_obj = PyErr_NewException(
+-        "xml.etree.ElementTree.ParseError", PyExc_SyntaxError, NULL
+-        );
++    /* Import the public class so except ET.ParseError works in either order. */
++    st->parseerror_obj = PyImport_ImportModuleAttrString(
++        "xml.etree.ElementTree", "ParseError");
++    if (st->parseerror_obj == NULL) {
++        goto error;
++    }
+     if (PyModule_AddObjectRef(m, "ParseError", st->parseerror_obj) < 0) {
+         goto error;
+     }
+@@ -4686,14 +4948,13 @@
+ static struct PyModuleDef_Slot elementtree_slots[] = {
+     _Py_ABI_SLOT,
+     {Py_mod_exec, module_exec},
+-    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+-    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
++    {Py_mod_multiple_interpreters, Py_MOD_MULTIPLE_INTERPRETERS_NOT_SUPPORTED},
+     {0, NULL},
+ };
+ 
+ static struct PyModuleDef elementtreemodule = {
+     .m_base = PyModuleDef_HEAD_INIT,
+-    .m_name = "_elementtree",
++    .m_name = "_weave_core._xml",
+     .m_size = sizeof(elementtreestate),
+     .m_methods = _functions,
+     .m_slots = elementtree_slots,
+@@ -4703,7 +4964,7 @@
+ };
+ 
+ PyMODINIT_FUNC
+-PyInit__elementtree(void)
++PyInit__xml(void)
+ {
+     return PyModuleDef_Init(&elementtreemodule);
+ }

@@ -5,10 +5,16 @@ when integer arithmetic and the resulting decimal are constant.
 """
 from dataclasses import dataclass, replace
 
-import _unified
-from field_demand import CHECK_ONLY, READ_VALUE
-from unified import LOAD, ADD, SUB, MUL, SUM, ZERO
-from transduce import Projection, LITERAL, DECIMAL
+if __package__ == "_weave_core":
+    from . import _unified
+    from .field_demand import CHECK_ONLY, READ_VALUE
+    from .unified import LOAD, ADD, SUB, MUL, SUM, ZERO
+    from .transduce import Projection, LITERAL, DECIMAL
+else:
+    import _unified
+    from field_demand import CHECK_ONLY, READ_VALUE
+    from unified import LOAD, ADD, SUB, MUL, SUM, ZERO
+    from transduce import Projection, LITERAL, DECIMAL
 
 CHECK = 7
 I64 = (-2**63, 2**63 - 1)

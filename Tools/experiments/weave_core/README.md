@@ -1,5 +1,8 @@
 # Weave Core
 
+[Common representation audit](IR_AUDIT.md) compares three computation forms
+with a two-form encoding and identifies the obligations shared plans must retain.
+
 [Unified build](UNIFIED.md) runs the script recognizer, record plans and numeric
 plans in one interpreter. Start here for a new in-tree build.
 

@@ -1,11 +1,12 @@
 84eeae748f5f06c3fd1d261177f8116fa0c28822152836b61f41daff8c9da44e  ../../../../Lib/_weave/__init__.py
 52a844f35402ef5cdc28e4e9964bab57797fb763fa895dbf2016dc07177de404  ../../../../Lib/_weave/compiler.py
 ad71ddb06806fcc5452254727b90a31293c2019e2f5b4ebb62007335f926f330  ../../../../Lib/_weave/cost.py
-0734ff5d3c0ea85f9732f04c680c9bda16505a2f02e51fedff5f27f17a8f3cec  ../../../../Lib/_weave/explain.py
+c7874e80cd1c4fd1bbccf19d311df6ff60f79fe1021089812223846513356c47  ../../../../Lib/_weave/explain.py
 596aaa39a443ad8533ed96fd17e0d091a945050162a075b0462885c3f9b980c8  ../../../../Lib/_weave/moments.py
 930c95b57b0194d57eee14449f37744660a58176b8e878290d52269bb061480c  ../../../../Lib/_weave/recognize.py
+71a55c0fbfd03019a307d14316f11ab9ad7e5d69e25c93fadbde99040adf71c8  ../../../../Lib/_weave/rolling.py
 365da0c392ccc196743ec5aa5346a9508a7c438d0761d481a6349926198ffaf6  ../../../../Lib/_weave/runtime.py
-c9a09cba286497757afaaa961c8be88367c3b79abb33d38873706e644a8e7c20  ../../../../Lib/_weave/windows.py
+fdd17dcba2baf095ee8a08dd5f89256239b30bf56c233d71cc43df0c6eea02df  ../../../../Lib/_weave/windows.py
 2ab01da2738059955255bfc53e643e0660adb011013c9bd3601f5d53bb11afe1  compiler.py
 246d37ea901727be9face3df0ecb9bb1eff3b89131987999d62ac0a5c5a01bb2  cost.py
 0cc372436948647ec8d6bb85c0373989067e3fea3091334109ea44d76d31980b  recognize.py

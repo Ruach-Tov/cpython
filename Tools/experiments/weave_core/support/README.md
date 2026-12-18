@@ -1,5 +1,7 @@
 # Weave Support
 
+[Rolling moments](ROLLING.md) combines polynomial expansion with window updates for variance and covariance.
+
 [Moving windows](WINDOWS.md) derives a running sum for integer signals and moving averages.
 
 [Triangular iteration](TRIANGLES.md) derives diagonal corrections and running sums for ordered data.

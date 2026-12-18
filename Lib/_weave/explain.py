@@ -94,7 +94,7 @@ def instrument(tree, filename, namespace, explain=True):
         helper = f'_@weave:{fn.lineno}'
         temp = '_@weave:result'
         namespace[helper] = runner
-        arity = 2 if window_syntax(fn) else 1
+        arity = len(fn.args.args) if window_syntax(fn) else 1
         args = [ast.Name(id=a.arg, ctx=ast.Load()) for a in fn.args.args[:arity]]
         call = ast.Call(func=ast.Name(id=helper, ctx=ast.Load()), args=args, keywords=[])
         save = ast.NamedExpr(target=ast.Name(id=temp, ctx=ast.Store()), value=call)
@@ -153,7 +153,7 @@ def pair_syntax(fn):
 
 
 def window_syntax(fn):
-    if len(fn.args.args) != 2:
+    if len(fn.args.args) not in (2, 3):
         return False
     match fn.body:
         case [ast.Return(ast.ListComp())] | [ast.Assign(), ast.For(), ast.Return()]:

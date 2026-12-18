@@ -1329,7 +1329,8 @@ weave_permutations_name(expr_ty expr)
    plan means either compilation is in progress or recognition declined.
    In both cases the original function body is safe to run. */
 static PyObject *
-weave_dispatch(PyObject *state, PyObject *matrix, int moments, PyObject *width)
+weave_dispatch(PyObject *state, PyObject *matrix, int moments, PyObject *width,
+               PyObject *second)
 {
     Py_ssize_t n;
     if (PyList_CheckExact(matrix)) {
@@ -1434,8 +1435,16 @@ weave_dispatch(PyObject *state, PyObject *matrix, int moments, PyObject *width)
             return NULL;
         }
     }
-    PyObject *result = width ? PyObject_CallFunctionObjArgs(plan, matrix, width, NULL)
-                             : PyObject_CallOneArg(plan, matrix);
+    PyObject *result;
+    if (second) {
+        result = PyObject_CallFunctionObjArgs(plan, matrix, second, width, NULL);
+    }
+    else if (width) {
+        result = PyObject_CallFunctionObjArgs(plan, matrix, width, NULL);
+    }
+    else {
+        result = PyObject_CallOneArg(plan, matrix);
+    }
     Py_DECREF(plan);
     return result;
 }
@@ -1443,22 +1452,25 @@ weave_dispatch(PyObject *state, PyObject *matrix, int moments, PyObject *width)
 static PyObject *
 weave_permutations(PyObject *state, PyObject *value)
 {
-    return weave_dispatch(state, value, 0, NULL);
+    return weave_dispatch(state, value, 0, NULL, NULL);
 }
 
 static PyObject *
 weave_pairs(PyObject *state, PyObject *value)
 {
-    return weave_dispatch(state, value, 1, NULL);
+    return weave_dispatch(state, value, 1, NULL, NULL);
 }
 
 static PyObject *
 weave_windows(PyObject *state, PyObject *const *args, Py_ssize_t nargs)
 {
-    if (nargs != 2) {
-        Py_RETURN_NONE;
+    if (nargs == 3) {
+        return weave_dispatch(state, args[0], 1, args[2], args[1]);
     }
-    return weave_dispatch(state, args[0], 1, args[1]);
+    if (nargs == 2) {
+        return weave_dispatch(state, args[0], 1, args[1], NULL);
+    }
+    Py_RETURN_NONE;
 }
 
 static PyMethodDef weave_window_method = {
@@ -1477,16 +1489,19 @@ static PyMethodDef weave_pair_method = {
    borrows from the parser arena or requires the source file later. */
 static int
 weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source,
-              int moments)
+              int moments, int generator)
 {
     asdl_stmt_seq *body = fn->v.FunctionDef.body;
     Py_ssize_t n = asdl_seq_LEN(body);
-    PyObject *state = Py_BuildValue("{s:O,s:i}", "source", source, "credit", 0);
+    // Per-element Python generator work is more expensive than a direct
+    // slice sum. Give these candidates a head start on the same counter.
+    int credit = generator ? 524288 - 65536 : 0;
+    PyObject *state = Py_BuildValue("{s:O,s:i}", "source", source, "credit", credit);
     if (state == NULL) {
         return -1;
     }
     Py_ssize_t arity = asdl_seq_LEN(fn->v.FunctionDef.args->args);
-    PyMethodDef *method = arity == 2 ? &weave_window_method :
+    PyMethodDef *method = arity >= 2 ? &weave_window_method :
                           moments ? &weave_pair_method : &weave_method;
     PyObject *helper = PyCFunction_New(method, state);
     Py_DECREF(state);
@@ -1529,13 +1544,13 @@ weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source,
         return -1;
     }
     asdl_seq_SET(args, 0, value);
-    if (arity == 2) {
-        arg_ty width = asdl_seq_GET(fn->v.FunctionDef.args->args, 1);
-        expr_ty size = _PyAST_Name(width->arg, Load, WEAVE_LOC);
-        if (size == NULL) {
+    for (Py_ssize_t i = 1; i < arity; i++) {
+        arg_ty extra = asdl_seq_GET(fn->v.FunctionDef.args->args, i);
+        expr_ty operand = _PyAST_Name(extra->arg, Load, WEAVE_LOC);
+        if (operand == NULL) {
             return -1;
         }
-        asdl_seq_SET(args, 1, size);
+        asdl_seq_SET(args, i, operand);
     }
     asdl_seq_SET(rhs, 0, none);
     asdl_seq_SET(ops, 0, IsNot);
@@ -1587,6 +1602,22 @@ weave_pair_candidate(asdl_stmt_seq *body, Py_ssize_t n)
 }
 
 static int
+weave_sum_cost(expr_ty item, int depth)
+{
+    if (item->kind == BinOp_kind && depth > 0) {
+        int left = weave_sum_cost(item->v.BinOp.left, depth - 1);
+        int right = weave_sum_cost(item->v.BinOp.right, depth - 1);
+        return Py_MAX(left, right);
+    }
+    if (item->kind != Call_kind || item->v.Call.func->kind != Name_kind ||
+        PyUnicode_CompareWithASCIIString(item->v.Call.func->v.Name.id, "sum") != 0 ||
+        asdl_seq_LEN(item->v.Call.args) != 1) {
+        return 0;
+    }
+    return asdl_seq_GET(item->v.Call.args, 0)->kind == GeneratorExp_kind ? 2 : 1;
+}
+
+static int
 weave_window_candidate(asdl_stmt_seq *body, Py_ssize_t n)
 {
     expr_ty item;
@@ -1613,11 +1644,7 @@ weave_window_candidate(asdl_stmt_seq *body, Py_ssize_t n)
     else {
         return 0;
     }
-    if (item->kind == BinOp_kind) {
-        item = item->v.BinOp.left;
-    }
-    return item->kind == Call_kind && item->v.Call.func->kind == Name_kind &&
-           PyUnicode_CompareWithASCIIString(item->v.Call.func->v.Name.id, "sum") == 0;
+    return weave_sum_cost(item, 6);
 }
 
 static int
@@ -1640,8 +1667,9 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         }
         arguments_ty args = fn->v.FunctionDef.args;
         Py_ssize_t arity = asdl_seq_LEN(args->args);
-        if ((arity != 1 && arity != 2) || asdl_seq_LEN(args->posonlyargs) ||
-            (arity == 2 && asdl_seq_GET(args->args, 1)->annotation) ||
+        if ((arity < 1 || arity > 3) || asdl_seq_LEN(args->posonlyargs) ||
+            (arity >= 2 && asdl_seq_GET(args->args, 1)->annotation) ||
+            (arity == 3 && asdl_seq_GET(args->args, 2)->annotation) ||
             asdl_seq_LEN(args->kwonlyargs) || asdl_seq_LEN(args->defaults) ||
             args->vararg || args->kwarg || asdl_seq_GET(args->args, 0)->annotation ||
             asdl_seq_LEN(fn->v.FunctionDef.decorator_list) ||
@@ -1650,10 +1678,11 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         }
         asdl_stmt_seq *body = fn->v.FunctionDef.body;
         Py_ssize_t n = asdl_seq_LEN(body);
-        if (arity == 2 && !weave_window_candidate(body, n)) {
+        int cost = arity >= 2 ? weave_window_candidate(body, n) : 0;
+        if (arity >= 2 && !cost) {
             continue;
         }
-        int moments = arity == 2 || weave_pair_candidate(body, n);
+        int moments = arity >= 2 || weave_pair_candidate(body, n);
         if (!moments) {
             if (n < 4 || asdl_seq_GET(body, 0)->kind != Assign_kind ||
                 asdl_seq_GET(body, n - 1)->kind != Return_kind) {
@@ -1711,7 +1740,7 @@ weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
         if (span == NULL) {
             return -1;
         }
-        int rc = weave_install(fn, globals, arena, span, moments);
+        int rc = weave_install(fn, globals, arena, span, moments, cost == 2);
         Py_DECREF(span);
         if (rc < 0) {
             return -1;

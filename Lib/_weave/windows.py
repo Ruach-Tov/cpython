@@ -7,10 +7,11 @@ def recognize(fn, location=None):
     args = fn.args
     if (fn.decorator_list or fn.returns or getattr(fn, 'type_params', ())
             or args.posonlyargs or args.kwonlyargs or args.defaults or args.vararg
-            or args.kwarg or len(args.args) != 2 or any(a.annotation for a in args.args)):
+            or args.kwarg or len(args.args) not in (2, 3) or any(a.annotation for a in args.args)):
         return None
-    xs, width = (a.arg for a in args.args)
-    names = [xs, width, 'sum', 'range', 'len']
+    *signals, width = [a.arg for a in args.args]
+    xs = signals[0]
+    names = [*signals, width, 'sum', 'range', 'len']
     match fn.body:
         case [ast.Return(ast.ListComp(item, [ast.comprehension(
                 ast.Name(index), domain, [], 0)]))]:
@@ -26,49 +27,24 @@ def recognize(fn, location=None):
     if len(set(names)) != len(names):
         return None
 
+    # Keep the compact sum-only plan independent of the polynomial compiler.
+    simple = item
     divide = None
-    if isinstance(item, ast.BinOp):
-        if (not isinstance(item.op, (ast.Div, ast.FloorDiv))
-                or not isinstance(item.right, ast.Name) or item.right.id != width):
-            return None
+    if (isinstance(item, ast.BinOp) and isinstance(item.op, (ast.Div, ast.FloorDiv))
+            and isinstance(item.right, ast.Name) and item.right.id == width):
+        simple = item.left
         divide = type(item.op)
-        item = item.left
-    match item:
+    match simple:
         case ast.Call(ast.Name('sum'), [ast.Subscript(ast.Name(seq),
-                       ast.Slice(lower, upper, None))], []) if seq == xs:
-            pass
-        case _:
-            return None
-
-    # Couple the bounds to the slice. Only two equivalent index origins
-    # are recognized. The trailing spelling may omit the last full window.
-    match domain, lower, upper:
-        case (ast.Call(ast.Name('range'), [ast.Name(start), stop], []),
-              ast.BinOp(ast.Name(i), ast.Sub(), ast.Name(w)), ast.Name(j)
-              ) if start == w == width and i == j == index:
-            forward = False
-        case (ast.Call(ast.Name('range'), [stop], []), ast.Name(i),
-              ast.BinOp(ast.Name(j), ast.Add(), ast.Name(w))
-              ) if w == width and i == j == index:
-            forward = True
-        case _:
-            return None
-    include_last = False
-    match stop:
-        case ast.BinOp(end, ast.Add(), ast.Constant(one)) if type(one) is int and one == 1:
-            stop = end
-            include_last = True
-    if forward:
-        match stop:
-            case ast.BinOp(end, ast.Sub(), ast.Name(w)) if w == width:
-                stop = end
-            case _:
+                       ast.Slice(lower, upper, None))], []) if signals == [seq]:
+            include_last = bounds(domain, lower, upper, xs, width, index)
+            if include_last is None:
                 return None
-    match stop:
-        case ast.Call(ast.Name('len'), [ast.Name(seq)], []) if seq == xs:
-            pass
         case _:
-            return None
+            if 'zip' in names:
+                return None
+            from .rolling import plan
+            return plan(item, signals, width, index, domain, location)
 
     if location:
         from .explain import report
@@ -128,3 +104,36 @@ def recognize(fn, location=None):
                    f'replaced by one initial sum and {end-w:,} updates')
         return result
     return run
+
+
+def bounds(domain, lower, upper, xs, width, index):
+    # Couple the bounds to the slice. Only two equivalent index origins
+    # are recognized. The trailing spelling may omit the last full window.
+    match domain, lower, upper:
+        case (ast.Call(ast.Name('range'), [ast.Name(start), stop], []),
+              ast.BinOp(ast.Name(i), ast.Sub(), ast.Name(w)), ast.Name(j)
+              ) if start == w == width and i == j == index:
+            forward = False
+        case (ast.Call(ast.Name('range'), [stop], []), ast.Name(i),
+              ast.BinOp(ast.Name(j), ast.Add(), ast.Name(w))
+              ) if w == width and i == j == index:
+            forward = True
+        case _:
+            return None
+    include_last = False
+    match stop:
+        case ast.BinOp(end, ast.Add(), ast.Constant(one)) if type(one) is int and one == 1:
+            stop = end
+            include_last = True
+    if forward:
+        match stop:
+            case ast.BinOp(end, ast.Sub(), ast.Name(w)) if w == width:
+                stop = end
+            case _:
+                return None
+    match stop:
+        case ast.Call(ast.Name('len'), [ast.Name(seq)], []) if seq == xs:
+            pass
+        case _:
+            return None
+    return include_last

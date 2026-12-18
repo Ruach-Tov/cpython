@@ -1,5 +1,8 @@
 # Weave Support
 
+[Recognition v1](RECOGNITION.md) normalizes renamed bindings, aliases, temporary
+values and explicit inner loops before estimating costs.
+
 **Automatic dispatch** is now the default inside this opt-in compiler.
 See [the cost model and new results](DISPATCH.md). The original experiment
 is preserved at tag `weave-support-v1`. Its results below refer to forced reduction.
@@ -14,6 +17,7 @@ From this directory, using Python 3.12 or later, run
     sha256sum -c compiler.sha256
     python3 verify.py --all
     python3 verify_dispatch.py
+    python3 check_recognition.py
     python3 independent.py
     python3 bench.py
 
@@ -33,11 +37,11 @@ n >= 16 measure only transformed execution.
     print(compiled.trace)
 
 Use only trusted source. The compiler executes it. The input contract is a
-single standalone function of a, standard builtins and the imports shown in
+single standalone function of one matrix, standard builtins and the imports shown in
 workloads.py. The frontend recognizes n = len(a), zero accumulators, one
 permutations(range(n)) loop with straight-line integer expressions, and
-Fraction(accumulator, factorial(n)) terms in the return expression. It uses
-specific names for a, n and p. At execution it requires a stable nonempty
+Fraction(accumulator, factorial(n)) terms in the return expression. The names a, n and p here denote binding roles.
+A single final integer division by factorial(n) is also accepted. At execution it requires a stable nonempty
 square list/tuple matrix of exact ints. Symbolic tracing builds a fresh plan
 for the supplied size. A rejected loop or input runs the original source.
 Avoid huge n on a fallback path. Arbitrary source, mutation during execution,

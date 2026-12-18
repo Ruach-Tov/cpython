@@ -6,6 +6,7 @@ from itertools import permutations
 from math import factorial, perm
 
 from cost import analyze
+from recognize import Declined, normalize as normalize_source
 
 
 class Unsupported(Exception):
@@ -281,11 +282,15 @@ def compile_source(source, *, automatic=True):
     """Trusted source only. Calls expose the chosen path through run.trace."""
     env = dict(permutations=permutations, factorial=factorial, Fraction=Fraction)
     exec(source, env)
-    original = env[ast.parse(source).body[0].name]
+    tree = ast.parse(source)
+    original = env[tree.body[0].name]
+    normalized = None
+    divide = False
     try:
-        code, name, model = translate(source, automatic)
-    except Unsupported:
-        code = model = None
+        normalized, divide = normalize_source(tree)
+        code, name, model = translate(normalized, automatic)
+    except (Unsupported, Declined):
+        code = model = normalized = None
     crossover = model.crossover() if model else 0
 
     def run(a):
@@ -302,11 +307,17 @@ def compile_source(source, *, automatic=True):
                          _reduce=lambda x: expectation(x, a, run.trace))
             try:
                 exec(code, scope)
-                return scope[name](Matrix(len(a)))
+                result = scope[name](Matrix(len(a)))
+                if divide:
+                    # The source divides two integers once, after accumulation.
+                    return result.numerator / result.denominator
+                return result
             except (Unsupported, TypeError, IndexError, RecursionError):
                 pass
         run.trace = ['original']
         return original(a)
+    run.output_division = bool(code and divide)
+    run.normalized = normalized
     run.model = model
     run.crossover = crossover
     return run

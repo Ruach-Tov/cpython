@@ -6,10 +6,11 @@ This is Python version 3.16.0 alpha 2+dev
 We are building an experimental compiler that finds faster ways to run
 ordinary Python calculations and explains the mathematics behind them.
 Try the first example to see how it averages 40,320 assignments by reading
-just 64 costs. The examples require the tagged build linked below.
+just 64 costs. The guide starts with the tagged build, then covers the
+separate JSON, Unicode and exact arithmetic experiments.
 
-`User’s guide (PDF) <https://github.com/Ruach-Tov/cpython/blob/55e982557c8603bf3918e05cb23460726134c79b/Doc/weave/Weave-Users-Guide.pdf>`__ ·
-`Read online <https://github.com/Ruach-Tov/cpython/blob/55e982557c8603bf3918e05cb23460726134c79b/Doc/weave/Weave-Users-Guide.md>`__ ·
+`User’s guide (PDF) <https://github.com/Ruach-Tov/cpython/blob/03844c5bb500937de174f829fdc4461d9bb91a94/Doc/weave/Weave-Users-Guide.pdf>`__ ·
+`Read online <https://github.com/Ruach-Tov/cpython/blob/03844c5bb500937de174f829fdc4461d9bb91a94/Doc/weave/Weave-Users-Guide.md>`__ ·
 `Tagged build source <https://github.com/Ruach-Tov/cpython/releases/tag/weave-rolling-moments-v1>`__
 
 .. image:: https://github.com/python/cpython/actions/workflows/build.yml/badge.svg?branch=main&event=push

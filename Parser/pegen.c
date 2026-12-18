@@ -1198,7 +1198,8 @@ mod_ty
 _PyPegen_run_parser_from_file_pointer(FILE *fp, int start_rule, PyObject *filename_ob,
                              const char *enc, const char *ps1, const char *ps2,
                              PyCompilerFlags *flags, int *errcode,
-                             PyObject **interactive_src, PyArena *arena)
+                             PyObject **interactive_src, char **decoded_source,
+                             PyArena *arena)
 {
     int parser_flags = compute_parser_flags(flags);
     struct tok_state *tok = _PyTokenizer_FromFile(fp, enc, ps1, ps2);
@@ -1214,6 +1215,7 @@ _PyPegen_run_parser_from_file_pointer(FILE *fp, int start_rule, PyObject *filena
     }
     tok->barry_as_bdfl = parser_flags & PyPARSE_BARRY_AS_BDFL;
 
+    tok->retain_source = decoded_source != NULL;
     // From here on we need to clean up even if there's an error
     mod_ty result = NULL;
 
@@ -1233,6 +1235,11 @@ _PyPegen_run_parser_from_file_pointer(FILE *fp, int start_rule, PyObject *filena
     result = _PyPegen_run_parser(p);
     _PyPegen_Parser_Free(p);
 
+    if (result && decoded_source != NULL && tok->retain_source) {
+        // Transfer the tokenizer buffer instead of copying the whole file.
+        *decoded_source = tok->source.bytes;
+        _PyTok_SourceInit(&tok->source);
+    }
     const char *source = _PyTokenizer_RetainedSource(tok);
     if (source != NULL && result && interactive_src != NULL) {
         *interactive_src = PyUnicode_FromString(source);

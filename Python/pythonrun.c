@@ -1325,12 +1325,189 @@ weave_permutations_name(expr_ty expr)
         PyUnicode_CompareWithASCIIString(expr->v.Name.id, "permutations") == 0;
 }
 
+/* Per-definition state belongs to the built-in helper. A missing source and
+   plan means either compilation is in progress or recognition declined.
+   In both cases the original function body is safe to run. */
+static PyObject *
+weave_dispatch(PyObject *state, PyObject *matrix)
+{
+    Py_ssize_t n;
+    if (PyList_CheckExact(matrix)) {
+        n = PyList_GET_SIZE(matrix);
+    }
+    else if (PyTuple_CheckExact(matrix)) {
+        n = PyTuple_GET_SIZE(matrix);
+    }
+    else {
+        Py_RETURN_NONE;
+    }
+    if (n < 5) {
+        Py_RETURN_NONE;
+    }
+
+    PyObject *plan;
+    int ready = PyDict_GetItemStringRef(state, "plan", &plan);
+    if (ready < 0) {
+        return NULL;
+    }
+    if (!ready) {
+        /* Estimate accumulated demand in permutations. Lost increments
+           under contention only delay specialization. Never compute n!. */
+        if (n < 7) {
+            PyObject *credit;
+            int found = PyDict_GetItemStringRef(state, "credit", &credit);
+            if (found < 0) {
+                return NULL;
+            }
+            if (!found) {
+                Py_RETURN_NONE;
+            }
+            long work = PyLong_AsLong(credit);
+            Py_DECREF(credit);
+            if (work == -1 && PyErr_Occurred()) {
+                return NULL;
+            }
+            long step = n == 5 ? 120 : 720;
+            if (work >= 0 && work < 5040 - step) {
+                credit = PyLong_FromLong(work + step);
+                if (credit == NULL) {
+                    return NULL;
+                }
+                int rc = PyDict_SetItemString(state, "credit", credit);
+                Py_DECREF(credit);
+                if (rc < 0) {
+                    return NULL;
+                }
+                Py_RETURN_NONE;
+            }
+        }
+        /* Claim once, before importing or calling Python (also reentrant). */
+        PyObject *source;
+        int claimed = PyDict_PopString(state, "source", &source);
+        if (claimed < 0) {
+            return NULL;
+        }
+        if (!claimed) {
+            Py_RETURN_NONE;
+        }
+        if (PyDict_PopString(state, "credit", NULL) < 0) {
+            Py_DECREF(source);
+            return NULL;
+        }
+        PyObject *build = PyImport_ImportModuleAttrString("_weave.explain",
+                                                          "specialize");
+        if (build == NULL) {
+            Py_DECREF(source);
+            if (PyErr_ExceptionMatches(PyExc_ImportError)) {
+                PyErr_Clear();
+                Py_RETURN_NONE;
+            }
+            return NULL;
+        }
+        plan = PyObject_CallOneArg(build, source);
+        Py_DECREF(build);
+        Py_DECREF(source);
+        if (plan == NULL || plan == Py_None) {
+            return plan;
+        }
+        if (PyDict_SetItemString(state, "plan", plan) < 0) {
+            Py_DECREF(plan);
+            return NULL;
+        }
+    }
+    PyObject *result = PyObject_CallOneArg(plan, matrix);
+    Py_DECREF(plan);
+    return result;
+}
+
+static PyMethodDef weave_method = {
+    "_weave_dispatch", weave_dispatch, METH_O, NULL
+};
+
+/* Prepend if (tmp := helper(arg)) is not None: return tmp.
+   Snapshot only this definition before mutation. Nothing in the helper
+   borrows from the parser arena or requires the source file later. */
 static int
-weave_candidate(mod_ty mod, int explain)
+weave_install(stmt_ty fn, PyObject *globals, PyArena *arena, PyObject *source)
+{
+    asdl_stmt_seq *body = fn->v.FunctionDef.body;
+    Py_ssize_t n = asdl_seq_LEN(body);
+    PyObject *state = Py_BuildValue("{s:O,s:i}", "source", source, "credit", 0);
+    if (state == NULL) {
+        return -1;
+    }
+    PyObject *helper = PyCFunction_New(&weave_method, state);
+    Py_DECREF(state);
+    if (helper == NULL) {
+        return -1;
+    }
+    PyObject *key = PyUnicode_FromFormat("_@weave:%d", fn->lineno);
+    if (key == NULL || _PyArena_AddPyObject(arena, key) < 0) {
+        Py_XDECREF(key);
+        Py_DECREF(helper);
+        return -1;
+    }
+    int rc = PyDict_SetItem(globals, key, helper);
+    Py_DECREF(helper);
+    if (rc < 0) {
+        return -1;
+    }
+    PyObject *tmp = PyUnicode_FromString("_@weave:result");
+    if (tmp == NULL || _PyArena_AddPyObject(arena, tmp) < 0) {
+        Py_XDECREF(tmp);
+        return -1;
+    }
+    stmt_ty first = asdl_seq_GET(body, 0);
+#define WEAVE_LOC first->lineno, first->col_offset, first->end_lineno, first->end_col_offset, arena
+    arg_ty arg = asdl_seq_GET(fn->v.FunctionDef.args->args, 0);
+    asdl_expr_seq *args = _Py_asdl_expr_seq_new(1, arena);
+    asdl_expr_seq *rhs = _Py_asdl_expr_seq_new(1, arena);
+    asdl_int_seq *ops = _Py_asdl_int_seq_new(1, arena);
+    asdl_stmt_seq *result = _Py_asdl_stmt_seq_new(1, arena);
+    asdl_stmt_seq *updated = _Py_asdl_stmt_seq_new(n + 1, arena);
+    if (!args || !rhs || !ops || !result || !updated) {
+        return -1;
+    }
+    expr_ty func = _PyAST_Name(key, Load, WEAVE_LOC);
+    expr_ty value = _PyAST_Name(arg->arg, Load, WEAVE_LOC);
+    expr_ty store = _PyAST_Name(tmp, Store, WEAVE_LOC);
+    expr_ty load = _PyAST_Name(tmp, Load, WEAVE_LOC);
+    expr_ty none = _PyAST_Constant(Py_None, NULL, WEAVE_LOC);
+    if (!func || !value || !store || !load || !none) {
+        return -1;
+    }
+    asdl_seq_SET(args, 0, value);
+    asdl_seq_SET(rhs, 0, none);
+    asdl_seq_SET(ops, 0, IsNot);
+    expr_ty call = _PyAST_Call(func, args, NULL, WEAVE_LOC);
+    expr_ty save = call ? _PyAST_NamedExpr(store, call, WEAVE_LOC) : NULL;
+    expr_ty test = save ? _PyAST_Compare(save, ops, rhs, WEAVE_LOC) : NULL;
+    stmt_ty ret = _PyAST_Return(load, WEAVE_LOC);
+    if (!test || !ret) {
+        return -1;
+    }
+    asdl_seq_SET(result, 0, ret);
+    stmt_ty guard = _PyAST_If(test, result, NULL, WEAVE_LOC);
+#undef WEAVE_LOC
+    if (guard == NULL) {
+        return -1;
+    }
+    asdl_seq_SET(updated, 0, guard);
+    for (Py_ssize_t i = 0; i < n; i++) {
+        asdl_seq_SET(updated, i + 1, asdl_seq_GET(body, i));
+    }
+    fn->v.FunctionDef.body = updated;
+    return 0;
+}
+
+static int
+weave_candidates(mod_ty mod, int explain, PyObject *globals, PyArena *arena,
+                 const char *source)
 {
     if (mod->kind != Module_kind) {
         return 0;
     }
+    int line = 1;
     asdl_stmt_seq *module = mod->v.Module.body;
     for (Py_ssize_t i = 0; i < asdl_seq_LEN(module); i++) {
         stmt_ty fn = asdl_seq_GET(module, i);
@@ -1341,9 +1518,18 @@ weave_candidate(mod_ty mod, int explain)
         if (explain) {
             return 1;
         }
+        arguments_ty args = fn->v.FunctionDef.args;
+        if (asdl_seq_LEN(args->args) != 1 || asdl_seq_LEN(args->posonlyargs) ||
+            asdl_seq_LEN(args->kwonlyargs) || asdl_seq_LEN(args->defaults) ||
+            args->vararg || args->kwarg || asdl_seq_GET(args->args, 0)->annotation ||
+            asdl_seq_LEN(fn->v.FunctionDef.decorator_list) ||
+            asdl_seq_LEN(fn->v.FunctionDef.type_params) || fn->v.FunctionDef.returns) {
+            continue;
+        }
         asdl_stmt_seq *body = fn->v.FunctionDef.body;
         Py_ssize_t n = asdl_seq_LEN(body);
-        if (n < 4 || asdl_seq_GET(body, n - 1)->kind != Return_kind) {
+        if (n < 4 || asdl_seq_GET(body, 0)->kind != Assign_kind ||
+            asdl_seq_GET(body, n - 1)->kind != Return_kind) {
             continue;
         }
         stmt_ty loop = asdl_seq_GET(body, n - 2);
@@ -1351,45 +1537,98 @@ weave_candidate(mod_ty mod, int explain)
             continue;
         }
         expr_ty func = loop->v.For.iter->v.Call.func;
-        if (weave_permutations_name(func)) {
-            return 1;
-        }
-        if (func->kind == Name_kind) {
+        int candidate = weave_permutations_name(func);
+        if (!candidate && func->kind == Name_kind) {
             for (Py_ssize_t j = 0; j < n - 2; j++) {
                 stmt_ty stmt = asdl_seq_GET(body, j);
                 if (stmt->kind == Assign_kind &&
                     weave_permutations_name(stmt->v.Assign.value)) {
-                    return 1;
+                    candidate = 1;
+                    break;
                 }
             }
+        }
+        if (!candidate) {
+            continue;
+        }
+        PyObject *span;
+        if (source == NULL) {
+            // Large file. The tokenizer resumed streaming, so snapshot
+            // just this definition before modifying its body.
+            asdl_stmt_seq *single = _Py_asdl_stmt_seq_new(1, arena);
+            if (single == NULL) {
+                return -1;
+            }
+            asdl_seq_SET(single, 0, fn);
+            mod_ty module = _PyAST_Module(single, NULL, arena);
+            span = module ? PyAST_mod2obj(module) : NULL;
+        }
+        else {
+            // Top-level definitions are disjoint and ordered. Advance once
+            // through decoded lines, copying only the candidate's own span.
+            const char *start = NULL;
+            while (line <= fn->end_lineno) {
+                if (line == fn->lineno) {
+                    start = source;
+                }
+                const char *nl = strchr(source, '\n');
+                source = nl ? nl + 1 : source + strlen(source);
+                line++;
+            }
+            if (start == NULL || source <= start) {
+                continue;
+            }
+            span = PyUnicode_DecodeUTF8(start, source - start, NULL);
+        }
+        if (span == NULL) {
+            return -1;
+        }
+        int rc = weave_install(fn, globals, arena, span);
+        Py_DECREF(span);
+        if (rc < 0) {
+            return -1;
         }
     }
     return 0;
 }
 
 /* Only the command-line source file participates. Never reopen the script. */
-static mod_ty
-weave_main(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena)
+enum weave_mode { WEAVE_OFF, WEAVE_ON, WEAVE_EXPLAIN };
+
+static enum weave_mode
+weave_mode_for_file(PyObject *filename)
 {
     const PyConfig *config = _Py_GetConfig();
     if (config->run_filename == NULL || config->xoptions.length == 0) {
-        return mod;
+        return WEAVE_OFF;
     }
     const wchar_t *option = _Py_get_xoption(&config->xoptions, L"weave");
-    int explain = option != NULL && wcscmp(option, L"weave=explain") == 0;
-    if (option == NULL || (!explain && wcscmp(option, L"weave=on") != 0)) {
-        return mod;
+    if (option == NULL) {
+        return WEAVE_OFF;
     }
     PyObject *path = PyUnicode_FromWideChar(config->run_filename, -1);
     if (path == NULL) {
+        return WEAVE_OFF;
+    }
+    int same = PyUnicode_Compare(path, filename) == 0;
+    Py_DECREF(path);
+    if (!same) {
+        return WEAVE_OFF;
+    }
+    return wcscmp(option, L"weave=on") == 0 ? WEAVE_ON :
+           wcscmp(option, L"weave=explain") == 0 ? WEAVE_EXPLAIN : WEAVE_OFF;
+}
+
+static mod_ty
+weave_main(mod_ty mod, PyObject *filename, PyObject *globals, PyArena *arena,
+           enum weave_mode mode, const char *source)
+{
+    int explain = mode == WEAVE_EXPLAIN;
+    int candidates = weave_candidates(mod, explain, globals, arena, source);
+    if (candidates < 0) {
         return NULL;
     }
-    int main_file = PyUnicode_Compare(path, filename) == 0;
-    Py_DECREF(path);
-    if (!main_file) {
-        return PyErr_Occurred() ? NULL : mod;
-    }
-    if (!weave_candidate(mod, explain)) {
+    if (!candidates) {
         if (explain) {
             PySys_FormatStderr("[weave] %U  no top-level permutation candidates\n",
                                filename);
@@ -1439,18 +1678,27 @@ _PyRun_File(FILE *fp, PyObject *filename, int start, PyObject *globals,
         return NULL;
     }
 
-    mod_ty mod;
-    mod = _PyParser_ASTFromFile(fp, filename, NULL, start, NULL, NULL,
-                                flags, NULL, arena);
+    enum weave_mode mode = WEAVE_OFF;
+    if (start == Py_file_input && globals == locals && globals != NULL &&
+        PyDict_CheckExact(globals) && PyUnicode_Check(filename)) {
+        mode = weave_mode_for_file(filename);
+    }
+    char *source = NULL;
+    mod_ty mod = NULL;
+    if (!PyErr_Occurred()) {
+        mod = _PyParser_ASTFromFile(fp, filename, NULL, start, NULL, NULL,
+                                    flags, NULL, mode == WEAVE_ON ? &source : NULL,
+                                    arena);
+    }
 
     if (closeit) {
         fclose(fp);
     }
 
-    if (mod != NULL && start == Py_file_input && globals == locals
-        && globals != NULL && PyDict_CheckExact(globals) && PyUnicode_Check(filename)) {
-        mod = weave_main(mod, filename, globals, arena);
+    if (mod != NULL && mode != WEAVE_OFF) {
+        mod = weave_main(mod, filename, globals, arena, mode, source);
     }
+    PyMem_Free(source);
     PyObject *ret;
     if (mod != NULL) {
         ret = run_mod(mod, filename, globals, locals, flags, arena, NULL, 0);

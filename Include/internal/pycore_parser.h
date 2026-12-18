@@ -48,6 +48,7 @@ extern struct _mod* _PyParser_ASTFromFile(
     const char *ps2,
     PyCompilerFlags *flags,
     int *errcode,
+    char **decoded_source,  // Optional UTF-8 snapshot. Caller uses PyMem_Free.
     PyArena *arena);
 extern struct _mod* _PyParser_InteractiveASTFromFile(
     FILE *fp,

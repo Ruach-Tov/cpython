@@ -615,7 +615,7 @@ _PyTok_ReaderUnderflow(struct tok_state *tok)
     _PyTok_Chunk chunk;
     _PyTok_ReadResult result = reader_next(tok, &chunk);
     if (result != _PYTOK_READ_LINE) {
-        if (reset_buffer && streaming) {
+        if (reset_buffer && streaming && !tok->retain_source) {
             reset_streaming_buffer(tok);
         }
         if (result == _PYTOK_READ_EOF) {
@@ -647,7 +647,12 @@ _PyTok_ReaderUnderflow(struct tok_state *tok)
     }
 
     if (!prepared) {
-        if (streaming && reset_buffer) {
+        // Don't turn an optional snapshot into unbounded file buffering.
+        // After crossing the limit resume normal discards at safe boundaries.
+        if (tok->retain_source && chunk.len >= 65536 - tok->source.len) {
+            tok->retain_source = 0;
+        }
+        if (streaming && reset_buffer && !tok->retain_source) {
             reset_streaming_buffer(tok);
         }
         _PyTok_Off source_start = _PyTok_SourceAppendLine(

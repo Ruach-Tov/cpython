@@ -192,12 +192,133 @@ assert '_weave.runtime' not in sys.modules
             path = Path(d, 'candidate.py')
             for family, j, source, positive in cases():
                 with self.subTest(family=family, variant=j):
-                    path.write_text(imports + source +
-                                    "\nprint(any(k.startswith('_@weave:') for k in globals()))\n")
+                    path.write_text(imports + source + """
+try:
+    run([[1]*7]*7)
+except Exception:
+    pass  # Some negative controls deliberately fail in the original loop.
+print(any('plan' in v.__self__ for k, v in globals().items()
+          if k.startswith('_@weave:')))
+""")
                     proc = run(path, '-I', '-S', '-X', 'weave=on')
                     self.assertEqual(proc.returncode, 0, proc.stderr)
                     self.assertEqual(proc.stdout.strip(), str(positive))
                     self.assertEqual(proc.stderr, '')
+
+    def quiet(self, source):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, 'case.py')
+            if isinstance(source, bytes):
+                path.write_bytes(source)
+            else:
+                path.write_text(source, encoding='utf-8')
+            proc = run(path, '-I', '-S', '-X', 'weave=on')
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual((proc.stdout, proc.stderr), ('', ''))
+
+    def test_transitions(self):
+        self.quiet(HEADER + """
+import sys
+state = globals()['_@weave:6'].__self__
+assert 'source' in state and 'ast' not in sys.modules
+assert '_weave' not in sys.modules
+class Watch(list):
+    def __len__(self):
+        calls.append(1)
+        return super().__len__()
+calls = []
+assert expected_cost(Watch([[1]*4]*4)) == 4
+assert len(calls) == 1
+for _ in range(100):
+    assert expected_cost([[1]*4]*4) == 4
+assert '_weave' not in sys.modules
+assert expected_cost([[1]*8]*8) == 8
+assert set(state) == {'plan'}
+plan = state['plan']
+assert expected_cost([[2]*8]*8) == 16
+assert state['plan'] is plan
+real = permutations
+permutations = lambda r: [tuple(r)]
+assert expected_cost([[1]*8]*8) == 8 / factorial(8)
+permutations = real
+assert expected_cost([[3]*8]*8) == 24
+assert expected_cost([[2]*2]*2) == 4
+""")
+
+    def test_accumulated_work(self):
+        for n, count in ((5, 42), (6, 7)):
+            self.quiet(HEADER + f"""
+import sys
+a = [[2]*{n}]*{n}
+for _ in range({count}-1):
+    assert expected_cost(a) == {2*n}
+assert '_weave' not in sys.modules
+assert expected_cost(a) == {2*n}
+assert 'plan' in globals()['_@weave:6'].__self__
+""")
+
+    def test_source_lifetime(self):
+        # The tokenizer already converted the input to UTF-8.
+        program = '# coding: latin-1\n' + HEADER.replace('expense', 'dépense') + """
+import os
+os.unlink(__file__)
+assert expected_cost([[1]*8]*8) == 8
+assert 'plan' in globals()['_@weave:7'].__self__
+"""
+        self.quiet(program.replace('\n', '\r\n').encode('latin-1'))
+
+    def test_recursive_specialization(self):
+        self.quiet(HEADER + """
+import _weave.explain as backend
+compile_once = backend.specialize
+calls = []
+def again(source):
+    calls.append(1)
+    assert expected_cost([[1]*7]*7) == 7
+    return compile_once(source)
+backend.specialize = again
+assert expected_cost([[2]*8]*8) == 16
+assert expected_cost([[3]*8]*8) == 24
+assert calls == [1]
+""")
+
+    def test_large_source(self):
+        # Cross the tokenizer snapshot limit in a multiline expression.
+        self.quiet(HEADER + 'text = (\n' + '    "xy"\n' * 9000 + ')' + """
+import sys
+state = globals()['_@weave:6'].__self__
+assert not isinstance(state['source'], str)
+assert '_weave' not in sys.modules
+assert len(text) == 18000
+assert expected_cost([[1]*8]*8) == 8
+assert set(state) == {'plan'}
+""")
+
+    def test_two_definitions(self):
+        self.quiet(HEADER + HEADER[HEADER.index('def '):].replace('expected_cost', 'other') + """
+states = [v.__self__ for k, v in globals().items() if k.startswith('_@weave:')]
+assert len(states) == 2
+assert expected_cost([[1]*8]*8) == 8
+assert 'plan' in states[0] and 'source' in states[1]
+assert other([[2]*8]*8) == 16
+assert 'plan' in states[1]
+""")
+
+    def test_changed_module_before_first_call(self):
+        self.quiet(HEADER + """
+import itertools
+itertools.permutations = permutations = lambda r: [tuple(r)]
+assert expected_cost([[1]*7]*7) == 7 / factorial(7)
+""")
+
+    def test_missing_compiler(self):
+        self.quiet(HEADER + """
+import sys
+sys.modules['_weave'] = None
+assert expected_cost([[2]*7]*7) == 14
+assert expected_cost([[3]*7]*7) == 21
+assert globals()['_@weave:6'].__self__ == {}
+""")
 
     def test_other_modes(self):
         for mode in ('off', 'exact', 'preserve'):

@@ -88,3 +88,28 @@ def instrument(tree, filename, namespace, explain=True):
     if explain and not candidates:
         report(filename, 'no top-level permutation candidates')
     return tree if changed else None
+
+
+def specialize(source):
+    """Finish recognition once, after the native demand threshold is met."""
+    # Unlike eager recognition, imports now occur after user code. Decline
+    # if a replaced module attribute would be mistaken for a standard binding.
+    if (type(permutations) is not type or permutations.__module__ != 'itertools'
+            or permutations.__name__ != 'permutations'
+            or type(factorial) is not type(sys.getsizeof)
+            or factorial.__module__ not in ('math', 'math.integer')
+            or factorial.__name__ != 'factorial'):
+        return None
+    from .compiler import compile_tree
+    try:
+        tree = ast.parse(source) if isinstance(source, str) else source
+    except (SyntaxError, ValueError, RecursionError):
+        return None
+    plan = compile_tree(tree, lambda _: None)
+    if plan.normalized is None:
+        return None
+    names = {node.id for node in walk(tree) if isinstance(node, ast.Name)}
+    if 'Fraction' in names and 'Fraction' not in _STANDARD:
+        from fractions import Fraction
+        _STANDARD['Fraction'] = Fraction
+    return attempt(plan, sorted(names & _STANDARD.keys()), None, False)

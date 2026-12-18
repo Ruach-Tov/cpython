@@ -78,6 +78,7 @@ struct tok_state {
     _PyTok_Off start;
     _PyTok_Off line_start;
     _PyTok_SourceText source;
+    int retain_source;  // Keep decoded lines for a requested source snapshot.
     int done;           /* E_OK normally, E_EOF at EOF, otherwise error code */
     /* NB If done != E_OK, cur must be == inp!!! */
     lexer_layout_state layout;

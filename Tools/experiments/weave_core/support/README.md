@@ -1,5 +1,7 @@
 # Weave Support
 
+[Triangular iteration](TRIANGLES.md) derives diagonal corrections and running sums for ordered data.
+
 [Pairwise integer polynomials](MOMENTS.md) shows how Weave derives and explains linear-time power sums.
 
 [Explain mode](EXPLAIN.md) runs the recognizer on a main script with the fork’s

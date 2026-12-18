@@ -1,4 +1,4 @@
-"""Reduce bounded bivariate integer polynomials over a Cartesian square."""
+"""Reduce bounded bivariate integer polynomials over a square or strict lower triangle."""
 import ast
 import sys
 
@@ -15,6 +15,12 @@ def require(test):
 def name(node):
     require(isinstance(node, ast.Name))
     return node.id
+
+
+def argument(call, expected):
+    require(isinstance(call, ast.Call) and name(call.func) == expected
+            and len(call.args) == 1 and not call.keywords)
+    return call.args[0]
 
 
 def extract(fn):
@@ -51,10 +57,15 @@ def extract(fn):
         require(isinstance(update, ast.AugAssign) and isinstance(update.op, ast.Add)
                 and name(update.target) == reserved)
         expr = update.value
-    require(name(outer.iter) == name(inner.iter) == domain)
     x, y = name(outer.target), name(inner.target)
     require(len({x, y, domain, reserved}) == 4)
-    return expr, x, y
+    if isinstance(outer.iter, ast.Name):
+        require(name(outer.iter) == name(inner.iter) == domain)
+        return expr, x, y
+    require({x, y, domain, reserved}.isdisjoint({'range', 'len'}))
+    require(name(argument(argument(outer.iter, 'range'), 'len')) == domain)
+    require(name(argument(inner.iter, 'range')) == x)
+    return expr, (domain, x), (domain, y)
 
 
 def add_term(poly, key, value):
@@ -76,6 +87,10 @@ def multiply(left, right):
 
 
 def expand(expr, x, y):
+    if isinstance(expr, ast.Subscript):
+        key = name(expr.value), name(expr.slice)
+        require(key in (x, y))
+        return {(1, 0) if key == x else (0, 1): 1}
     if isinstance(expr, ast.Name):
         require(expr.id in (x, y))
         return {(1, 0) if expr.id == x else (0, 1): 1}
@@ -111,6 +126,29 @@ def formula(terms):
     return ' '.join(parts).removeprefix('+ ') or '0'
 
 
+def prefix_plan(poly):
+    """Evaluate x**a times the sum of earlier y**b, then extend each sum."""
+    terms = [(a, b, c) for (a, b), c in sorted(poly.items()) if c]
+    indices = sorted({b for _, b, _ in terms})
+    high = sorted({k for a, b, _ in terms for k in (a, b) if k > 1})
+
+    def evaluate(values):
+        earlier = [0] * 7
+        powers = [1] * 7
+        total = 0
+        for value in values:
+            powers[1] = value
+            for k in high:
+                powers[k] = value**k
+            for a, b, c in terms:
+                total += c * powers[a] * earlier[b]
+            for b in indices:
+                earlier[b] += powers[b]
+        return total
+
+    return evaluate, indices
+
+
 def recognize(fn, location=None):
     try:
         expr, x, y = extract(fn)
@@ -121,32 +159,62 @@ def recognize(fn, location=None):
     except Declined:
         return None
 
-    # Over the same domain, exchanging the two factors preserves the sum.
+    triangle = isinstance(x, tuple)
+    prefix = None
+    diagonal = {}
     terms = {}
-    for (i, j), c in poly.items():
-        key = (min(i, j), max(i, j))
-        terms[key] = terms.get(key, 0) + c
-    terms = {k: c for k, c in sorted(terms.items()) if c}
-    powers = sorted({k for pair in terms for k in pair if k})
-    uses_sum = len(fn.body) == 1
+    if triangle and any(poly.get((j, i), 0) != c for (i, j), c in poly.items()):
+        prefix, indices = prefix_plan(poly)
+    else:
+        # Twice the strict triangle plus the diagonal is the whole square
+        # exactly when the expanded polynomial is symmetric.
+        for (i, j), c in poly.items():
+            key = (min(i, j), max(i, j))
+            terms[key] = terms.get(key, 0) + c
+            if triangle:
+                diagonal[i+j] = diagonal.get(i+j, 0) + c
+        diagonal = {k: c for k, c in diagonal.items() if c}
+        terms = {k: c for k, c in sorted(terms.items()) if c}
+        powers = sorted(({k for pair in terms for k in pair} | diagonal.keys()) - {0})
+
+    bindings = ['sum'] if len(fn.body) == 1 else []
+    if triangle:
+        bindings.extend(('range', 'len'))
 
     if location:
         from .explain import report
-        report(location, f'{ast.unparse(expr)} over all ordered pairs')
-        report(location, 'Mk = sum of kth powers, M0 = n. Each x**i * y**j '
-                         'contributes Mi * Mj because the two loops are independent.')
-        report(location, f'combine symmetric terms -> {formula(terms)}')
+        domain = f'{y[1]} < {x[1]}' if triangle else 'all ordered pairs'
+        report(location, f'{ast.unparse(expr)} over {domain}')
+        if prefix:
+            row = ' + '.join(f'({c}) * x**{a} * P{b}'
+                             for (a, b), c in sorted(poly.items()) if c)
+            report(location, 'order matters | x is the current value. Pk sums kth '
+                   'powers of earlier values. Add this row before updating P.')
+            report(location, row)
+        elif triangle:
+            correction = ' + '.join(f'({c}) * M{k}' for k, c in diagonal.items()) or '0'
+            report(location, 'symmetric | Mk sums kth powers, M0 = n. '
+                   'Remove the diagonal and halve the square.')
+            report(location, f'({formula(terms)} - ({correction})) // 2')
+        else:
+            report(location, 'Mk = sum of kth powers, M0 = n. Each x**i * y**j '
+                   'contributes Mi * Mj because the two loops are independent.')
+            report(location, f'combine symmetric terms -> {formula(terms)}')
 
     def run(values):
-        if uses_sum:
+        if bindings:
             frame = sys._getframe(1)
-            actual = frame.f_globals.get('sum', frame.f_builtins.get('sum'))
+            namespace, builtins = frame.f_globals, frame.f_builtins
             del frame
-            if (actual is not sum or type(actual) is not type(sys.getsizeof)
-                    or actual.__module__ != 'builtins' or actual.__name__ != 'sum'):
-                if location:
-                    report(location, 'original Python | changed sum binding')
-                return None
+            for key in bindings:
+                actual = namespace.get(key, builtins.get(key))
+                expected = sum if key == 'sum' else range if key == 'range' else len
+                kind = type if key == 'range' else type(sys.getsizeof)
+                if (actual is not expected or type(actual) is not kind
+                        or actual.__module__ != 'builtins' or actual.__name__ != key):
+                    if location:
+                        report(location, f'original Python | changed {key} binding')
+                    return None
         if (type(values) is not list and type(values) is not tuple) or len(values) < 32:
             if location:
                 report(location, 'original Python | small input or nonstandard container')
@@ -157,6 +225,12 @@ def recognize(fn, location=None):
                 if location:
                     report(location, 'original Python | exact integers required')
                 return None
+        if prefix:
+            if location:
+                n = len(values)
+                report(location, f'reduced | {n*(n-1)//2:,} pairs replaced by '
+                       f'running prefix sums of powers {indices}')
+            return prefix(values)
         moments = {0: len(values)}
         for k in powers:
             total = 0
@@ -170,8 +244,14 @@ def recognize(fn, location=None):
         answer = 0
         for (i, j), c in terms.items():
             answer += c * moments[i] * moments[j]
+        if triangle:
+            for k, c in diagonal.items():
+                answer -= c * moments[k]
+            answer //= 2
         if location:
-            report(location, f'reduced | {len(values)**2:,} pairs replaced by '
+            n = len(values)
+            pairs = n*(n-1)//2 if triangle else n*n
+            report(location, f'reduced | {pairs:,} pairs replaced by '
                              f'{len(powers)} power sums and one integer check per item')
         return answer
     return run

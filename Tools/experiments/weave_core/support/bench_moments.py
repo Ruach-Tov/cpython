@@ -2,7 +2,6 @@
 import csv
 import hashlib
 import json
-import os
 from pathlib import Path
 from random import Random
 from statistics import median
@@ -11,7 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
-import moment_cases as cases
+import moment_cases
+import triangle_cases
 
 
 def launch(script, mode):
@@ -22,9 +22,11 @@ def launch(script, mode):
     return proc, perf_counter_ns() - start
 
 
-def run(folder):
+def run(folder, cases=moment_cases):
+    triangle = cases is triangle_cases
+    stem = "triangles" if triangle else "moments"
     source = Path(cases.__file__).read_bytes()
-    frozen = json.loads(Path('moment_cases.json').read_text())
+    frozen = json.loads(Path(cases.__file__).with_suffix('.json').read_text())
     assert hashlib.sha256(source).hexdigest() == frozen['digest']
     script = folder / 'main.py'
     base = source.decode().split("if __name__")[0]
@@ -44,12 +46,17 @@ for fn in DEVELOP + HELD + CONTROLS:
         if mode == 'explain':
             assert proc.stderr.count('reduced |') == 28
             assert 'exact integers required' in proc.stderr
-            assert 'combine symmetric terms -> 0' in proc.stderr
+            if triangle:
+                assert proc.stderr.count('running prefix sums') == 12
+                assert proc.stderr.count('rounded  original Python | exact integers required') == 4
+                assert proc.stderr.count('power sums and one integer check') == 16
+            else:
+                assert 'combine symmetric terms -> 0' in proc.stderr
         else:
             assert not proc.stderr
     print('44 answers verified in all three modes', flush=True)
     rng = Random(1801)
-    with open('moments.csv', 'w', newline='') as f:
+    with open(stem + '.csv', 'w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
         writer.writerow(['case', 'n', 'pair', 'plain_ns', 'on_ns'])
         for fn in cases.DEVELOP + cases.HELD:
@@ -87,7 +94,7 @@ for n, expected in zip(SIZES, {frozen['results'][fn.__name__]!r}):
                 a,b = map(median, zip(*pairs))
                 print(fn.__name__,n,round(a/1000,2),round(b/1000,2),round(a/b,2),flush=True)
 
-    with open('moments_startup.csv', 'w', newline='') as f:
+    with open(stem + '_startup.csv', 'w', newline='') as f:
         writer = csv.writer(f, lineterminator='\n')
         writer.writerow(['n','pair','plain_ns','on_ns'])
         for n in (32,128,256,512,1024):
@@ -111,4 +118,9 @@ for n, expected in zip(SIZES, {frozen['results'][fn.__name__]!r}):
 
 if __name__ == '__main__':
     with TemporaryDirectory() as folder:
-        run(Path(folder))
+        if sys.argv[1:] == ['--triangles']:
+            run(Path(folder), triangle_cases)
+        elif len(sys.argv) == 1:
+            run(Path(folder))
+        else:
+            sys.exit('usage: bench_moments.py [--triangles]')

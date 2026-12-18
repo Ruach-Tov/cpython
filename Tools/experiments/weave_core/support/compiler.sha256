@@ -2,7 +2,7 @@
 52a844f35402ef5cdc28e4e9964bab57797fb763fa895dbf2016dc07177de404  ../../../../Lib/_weave/compiler.py
 ad71ddb06806fcc5452254727b90a31293c2019e2f5b4ebb62007335f926f330  ../../../../Lib/_weave/cost.py
 fd03ee9796c86808ec46987ce4e819552013442662eb3a20def63b20b112889b  ../../../../Lib/_weave/explain.py
-af3debea96dcce1dfe09c0877088cadfa72fe1805b50e6acdc7c8c11afd44351  ../../../../Lib/_weave/moments.py
+596aaa39a443ad8533ed96fd17e0d091a945050162a075b0462885c3f9b980c8  ../../../../Lib/_weave/moments.py
 930c95b57b0194d57eee14449f37744660a58176b8e878290d52269bb061480c  ../../../../Lib/_weave/recognize.py
 365da0c392ccc196743ec5aa5346a9508a7c438d0761d481a6349926198ffaf6  ../../../../Lib/_weave/runtime.py
 2ab01da2738059955255bfc53e643e0660adb011013c9bd3601f5d53bb11afe1  compiler.py
